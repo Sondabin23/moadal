@@ -1,0 +1,11 @@
+# Local environment files
+.env
+.env.*
+.envrc
+*.env
+*.env.*
+
+node_modules/
+.next/
+.vercel/
+*.tsbuildinfo

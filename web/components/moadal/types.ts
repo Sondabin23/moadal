@@ -1,0 +1,11 @@
+import type { EventCategory, EventColor } from "@/lib/calendar-options";
+
+export type User = { id: string; email: string; username?: string | null; nickname: string; isAdmin?: boolean; hasPassword: boolean };
+export type Team = { id: string; name: string; inviteCode: string | null; canInvite: boolean; teamNickname: string | null; ownerId: string; role: "OWNER" | "MEMBER"; createdAt: string | number };
+export type Member = { id?: string; userId: string; nickname: string; teamNickname: string | null; role: "OWNER" | "MEMBER"; canInvite: boolean; joinedAt?: string | number };
+export type JoinRequest = { id: string; teamId: string; teamName: string; status: "PENDING" | "REJECTED"; createdAt: string | number };
+export type OwnerJoinRequest = { id: string; userId: string; nickname: string; createdAt: string | number };
+export type EventItem = { id: string; teamId: string; userId: string; title: string; content: string; category: EventCategory; color: EventColor; startAt: string; endAt: string; allDay: boolean; authorNickname: string; createdAt: string; updatedAt: string };
+export type Photo = { id: string; teamId: string; userId: string; uploaderNickname: string; fileSize: number; fileType: string; calendarDate: string | null; isCalendarCover: boolean; createdAt: string; imageUrl: string; thumbnailUrl: string; commentCount?: number };
+export type Comment = { id: string; teamId: string; photoId: string; userId: string; authorNickname: string; content: string; createdAt: string; updatedAt: string };
+export type View = "home" | "calendar" | "album" | "announcements" | "team" | "profile" | "admin";
