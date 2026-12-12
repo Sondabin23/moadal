@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, lt, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, lt, ne, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { calendarEvents, teamMembers, users } from "@/db/schema";
 import type { CalendarInput, CalendarSearch } from "@/lib/server/calendar-validation";
@@ -17,6 +17,8 @@ const eventColumns = {
   allDay: calendarEvents.allDay,
   startReminderMinutes: calendarEvents.startReminderMinutes,
   notifyAtEnd: calendarEvents.notifyAtEnd,
+  recurrence: calendarEvents.recurrence,
+  recurrenceOffsetMinutes: calendarEvents.recurrenceOffsetMinutes,
   createdAt: calendarEvents.createdAt,
   updatedAt: calendarEvents.updatedAt,
   authorNickname: sql<string>`coalesce(${teamMembers.teamNickname}, ${users.nickname})`,
@@ -35,6 +37,8 @@ export type CalendarRow = {
   allDay: boolean;
   startReminderMinutes: 0 | 10 | 30 | null;
   notifyAtEnd: boolean;
+  recurrence: CalendarInput["recurrence"];
+  recurrenceOffsetMinutes: number;
   createdAt: number;
   updatedAt: number;
   authorNickname: string;
@@ -47,7 +51,12 @@ export async function listCalendarRows(
 ): Promise<CalendarRow[]> {
   const where = and(
     eq(calendarEvents.teamId, teamId),
-    month ? and(lt(calendarEvents.startAt, month.end), gte(calendarEvents.endAt, month.start)) : undefined,
+    // One-off events must overlap the range; a series only has to start before it ends.
+    // The caller expands each series into the occurrences inside the range.
+    month ? or(
+      and(eq(calendarEvents.recurrence, "none"), lt(calendarEvents.startAt, month.end), gte(calendarEvents.endAt, month.start)),
+      and(ne(calendarEvents.recurrence, "none"), lt(calendarEvents.startAt, month.end)),
+    ) : undefined,
     search.query ? or(
       sql`strpos(lower(${calendarEvents.title}), lower(${search.query})) > 0`,
       sql`strpos(lower(${calendarEvents.content}), lower(${search.query})) > 0`,

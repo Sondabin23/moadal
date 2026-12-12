@@ -168,8 +168,8 @@ function thumbnail(file: File): Promise<File> {
   return reencode(file, MAX_THUMBNAIL_BYTES, [480, 360, 240], "-thumb");
 }
 
-/** Upload one to ten images. calendarDate pins them to a chosen calendar day. */
-export async function uploadPhotoFiles(teamId: string, files: File[], calendarDate?: string): Promise<Photo[]> {
+/** Upload one to ten images. calendarDate pins them to a chosen calendar day; eventId links them to a team event. */
+export async function uploadPhotoFiles(teamId: string, files: File[], calendarDate?: string, eventId?: string): Promise<Photo[]> {
   if (files.length < 1 || files.length > 10) throw new Error("한 번에 사진 10장까지 올릴 수 있습니다.");
   const uploaded: Photo[] = [];
   try {
@@ -181,6 +181,7 @@ export async function uploadPhotoFiles(teamId: string, files: File[], calendarDa
       body.append("files", original);
       body.append("thumbnails", thumb);
       if (calendarDate) body.set("calendarDate", calendarDate);
+      if (eventId) body.set("eventId", eventId);
       if (original.size + thumb.size + 4096 > MAX_POST_BYTES) {
         throw new Error("사진을 업로드 크기로 압축하지 못했습니다. 사진 크기를 줄여 다시 선택해주세요.");
       }

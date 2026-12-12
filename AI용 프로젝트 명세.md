@@ -25,7 +25,10 @@
 | 캘린더·일정 | 같은 날 복수 일정, 종일·시간 지정, 기간 일정, 검색·수정·삭제를 제공한다. 작성자만 자기 일정을 수정·삭제한다. 여러 날 일정은 주 경계에서 나눠 가로 막대에 배치한다. 일반은 초록, 모임은 살구, 여행은 파랑, 기념일은 분홍, 기타는 보라로 표시한다. 제목 최대 120자, 본문 최대 5,000자다. | `CalendarView.tsx`, `lib/calendar-options.ts`, `calendar.ts`, `calendar-validation.ts`, `calendar-repository.ts` |
 | 날짜 상세·대표 사진 | 날짜를 누르면 위쪽 사진과 아래쪽 일정 목록을 함께 본다. 선택한 날짜에서 일정·사진을 추가한다. 날짜별 대표 사진을 지정하면 기존 지정을 해제한 뒤 새 사진을 달력에 반영한다. 날짜 칸에 일정과 사진이 몰릴 때의 표시 문제는 6절을 참고한다. | `CalendarView.tsx`, `album.ts`, `drizzle-postgres/0005_calendar_photo_cover.sql` |
 | 앨범·댓글 | 사진 목록·상세·축소본과 업로드·삭제를 제공한다. 사진 상세에서 댓글을 작성하고 본인 댓글을 수정·삭제할 수 있다. HEIC/HEIF를 포함한 입력은 클라이언트에서 변환을 시도한다. 형식·크기·픽셀 검사를 통과해야 저장된다. | `AlbumView.tsx`, `lib/client/photo-upload.ts`, `album.ts`, `comments.ts` |
-| 알림 | 일정 시작 시각 또는 10·30분 전 알림, 종료 알림을 설정할 수 있다. 팀 구성원이 알림함을 조회하면 대상 알림을 생성·조회하고 읽음 표시를 저장한다. 최신 50건을 반환한다. 브라우저 푸시에는 서비스 워커, 구독 권한, VAPID 및 전송을 실행할 환경이 필요하다. | `NotificationCenter.tsx`, `notifications.ts`, `lib/client/push-subscription.ts`, `public/push-sw.js` |
+| 알림 | 일정 시작 시각 또는 10·30분 전 알림, 종료 알림을 설정할 수 있다. 팀 구성원이 알림함을 조회하면 대상 알림을 생성·조회하고 읽음 표시를 저장한다. 최신 50건을 반환한다. 브라우저 푸시는 예약 실행 경로(`/api/internal/reminders`, `vercel.json`의 `event-reminders`)가 15분마다 알림을 만들고 전송한다. 서비스 워커, 구독 권한, VAPID, `CRON_SECRET`이 필요하다. 반복 일정은 회차마다 알림을 만든다. | `NotificationCenter.tsx`, `notifications.ts`, `app/api/internal/reminders/route.ts`, `vercel.json`, `lib/client/push-subscription.ts`, `public/push-sw.js` |
+| 일정별 사진 | 사진을 특정 일정(여행·모임 등)에 연결한다. 일정 상세에서 사진을 바로 올리거나, 그날 내가 올린 사진을 연결·해제한다. 연결 변경은 업로더만 할 수 있고, 일정을 삭제해도 사진은 남고 연결만 해제된다. | `EventPhotos.tsx`, `album.ts`, `photos/[photoId]/event` 라우트, `drizzle-postgres/0006_photo_event_link.sql` |
+| 지난 오늘의 추억 | 홈에서 예전 해의 같은 월·일에 올린 사진과 반복이 아닌 일정을 연도별로 보여준다. 2월 28일(평년)에는 2월 29일 기록도 포함한다. 내용이 없으면 카드를 숨긴다. | `HomeView.tsx`, `memories.ts`, `teams/[teamId]/memories` 라우트 |
+| 반복 일정 | 매주·매월·매년 반복을 지원한다. 한 행이 반복 전체를 나타내며, 조회 기간 안의 회차를 서버가 펼쳐 반환한다. 해당 날짜가 없는 달(31일, 2월 29일)은 건너뛴다. 수정·삭제는 반복 전체에 적용되며, 한 회차의 기간은 반복 간격보다 짧아야 한다. | `CalendarView.tsx`, `recurrence.ts`, `calendar.ts`, `calendar-validation.ts`, `drizzle-postgres/0007_event_recurrence.sql` |
 | 공지·관리자 | 공지 작성·수정·삭제는 서비스 관리자 권한이 필요하다. 목록은 5건 단위, 제목은 120자 이내다. 본문의 5,000자 제한은 없으며 요청 한도는 1 MiB다. 관리자 화면에서 사용자 정지 상태, 로그인 차단 기록, 공지와 최근 관리 작업을 확인한다. 긴 목록은 더보기로 펼친다. | `AnnouncementsView.tsx`, `AdminView.tsx`, `announcements.ts`, `admin.ts`, `login-throttle.ts` |
 
 화면 파일은 `components/moadal/`, 표에 디렉터리 없이 표기한 서버 파일은 `lib/server/` 아래에 있다.
@@ -41,7 +44,7 @@
 | 사진·댓글 | photos, comments | 날짜와 대표 여부, 원본·축소본 경로, 사진 소속 팀과 댓글 작성자를 확인한다. |
 | 운영 | announcements, admin_actions | 공지 변경 및 사용자 관리 권한과 작업 기록을 확인한다. |
 
-`db/schema.ts`에 열·외래 키·인덱스가 있다. `drizzle-postgres/0000`부터 `0005`까지는 스키마 생성, 브라우저 역할 차단, 비공개 버킷, 서버 역할, 차단 기록, 날짜별 대표 사진 순으로 이어진다. 서버 역할 생성 SQL은 NOLOGIN 역할을 만들므로 실제 접속 자격 발급은 별도 운영 절차다. SQL에는 운영 DB 덤프가 들어 있지 않다.
+`db/schema.ts`에 열·외래 키·인덱스가 있다. `drizzle-postgres/0000`부터 `0007`까지는 스키마 생성, 브라우저 역할 차단, 비공개 버킷, 서버 역할, 차단 기록, 날짜별 대표 사진, 사진-일정 연결, 반복 일정 순으로 이어진다. 서버 역할 생성 SQL은 NOLOGIN 역할을 만들므로 실제 접속 자격 발급은 별도 운영 절차다. SQL에는 운영 DB 덤프가 들어 있지 않다.
 
 ## 4. 권한·오류·자원 한도
 

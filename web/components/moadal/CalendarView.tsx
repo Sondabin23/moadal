@@ -2,23 +2,27 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent, type FormEvent, type MouseEvent, type TouchEvent as ReactTouchEvent } from "react";
 import { createPortal } from "react-dom";
-import { CalendarDays, ChevronLeft, ChevronRight, Clock3, Image as ImageIcon, ImagePlus, Plus, Search, Star, Trash2, UserRound, X, Edit3 } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Clock3, Image as ImageIcon, ImagePlus, Plus, Repeat, Search, Star, Trash2, UserRound, X, Edit3 } from "lucide-react";
 import { api, formatDate, json, localDate, localTime } from "@/lib/client/api";
 import { PHOTO_ACCEPT, uploadPhotoFiles } from "@/lib/client/photo-upload";
-import { EVENT_CATEGORIES, EVENT_CATEGORY_COLORS, EVENT_CATEGORY_LABELS, EVENT_COLOR_LABELS, type EventCategory } from "@/lib/calendar-options";
+import { EVENT_CATEGORIES, EVENT_CATEGORY_COLORS, EVENT_CATEGORY_LABELS, EVENT_COLOR_LABELS, EVENT_RECURRENCES, EVENT_RECURRENCE_LABELS, type EventCategory, type EventRecurrence } from "@/lib/calendar-options";
+import EventPhotos from "./EventPhotos";
 import type { EventItem, Photo, Team, User } from "./types";
 import { Empty, Loading, Modal, Pill } from "./ui";
 
 type ReminderMinutes = null | 0 | 10 | 30;
-type EventForm = { title: string; content: string; category: EventCategory; startDate: string; startTime: string; endDate: string; endTime: string; allDay: boolean; startReminderMinutes: ReminderMinutes; notifyAtEnd: boolean };
+type EventForm = { title: string; content: string; category: EventCategory; startDate: string; startTime: string; endDate: string; endTime: string; allDay: boolean; startReminderMinutes: ReminderMinutes; notifyAtEnd: boolean; recurrence: EventRecurrence };
 type EventWithReminders = EventItem & { startReminderMinutes?: ReminderMinutes; notifyAtEnd?: boolean };
 type WeekBar = { event: EventItem; startIndex: number; endIndex: number; lane: number; startsBefore: boolean; continuesAfter: boolean };
 const DESKTOP_BAR_LANE_STEP = 28;
 const MOBILE_BAR_LANE_STEP = 20;
 const today = () => localDate(new Date().toISOString());
-const blank = (date: string): EventForm => ({ title: "", content: "", category: "general", startDate: date, startTime: "09:00", endDate: date, endTime: "10:00", allDay: false, startReminderMinutes: null, notifyAtEnd: false });
+const blank = (date: string): EventForm => ({ title: "", content: "", category: "general", startDate: date, startTime: "09:00", endDate: date, endTime: "10:00", allDay: false, startReminderMinutes: null, notifyAtEnd: false, recurrence: "none" });
 function eventDate(value: string, allDay: boolean) { return allDay ? value.slice(0, 10) : localDate(value); }
-function formFrom(event: EventWithReminders): EventForm { return { title: event.title, content: event.content || "", category: event.category, startDate: eventDate(event.startAt, event.allDay), startTime: localTime(event.startAt), endDate: eventDate(event.endAt, event.allDay), endTime: localTime(event.endAt), allDay: event.allDay, startReminderMinutes: event.startReminderMinutes === 0 || event.startReminderMinutes === 10 || event.startReminderMinutes === 30 ? event.startReminderMinutes : null, notifyAtEnd: Boolean(event.notifyAtEnd) }; }
+/** Editing an occurrence edits the whole series, so the form starts from the series dates. */
+function formFrom(event: EventWithReminders): EventForm { const startAt = event.seriesStartAt ?? event.startAt, endAt = event.seriesEndAt ?? event.endAt; return { title: event.title, content: event.content || "", category: event.category, startDate: eventDate(startAt, event.allDay), startTime: localTime(startAt), endDate: eventDate(endAt, event.allDay), endTime: localTime(endAt), allDay: event.allDay, recurrence: event.recurrence ?? "none", startReminderMinutes: event.startReminderMinutes === 0 || event.startReminderMinutes === 10 || event.startReminderMinutes === 30 ? event.startReminderMinutes : null, notifyAtEnd: Boolean(event.notifyAtEnd) }; }
+/** Occurrences of one repeating event share an id; this key is unique per occurrence. */
+function eventKey(event: EventItem) { return event.occurrenceKey ?? event.id; }
 function dateKey(date: Date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; }
 function dateFromKey(value: string) {
   const [year, month, date] = value.split("-").map(Number);
@@ -43,7 +47,7 @@ function buildWeekBars(days: Date[], events: EventItem[]): { bars: WeekBar[]; la
       event, startIndex: start <= first ? 0 : keys.indexOf(start), endIndex: end >= last ? 6 : keys.indexOf(end),
       startsBefore: start < first, continuesAfter: end > last,
     }];
-  }).sort((a, b) => a.event.startAt.localeCompare(b.event.startAt) || b.endIndex - a.endIndex || a.event.id.localeCompare(b.event.id));
+  }).sort((a, b) => a.event.startAt.localeCompare(b.event.startAt) || b.endIndex - a.endIndex || eventKey(a.event).localeCompare(eventKey(b.event)));
   const occupiedThrough: number[] = [];
   const bars = candidates.map(candidate => {
     let lane = occupiedThrough.findIndex(lastDay => lastDay < candidate.startIndex);
@@ -426,14 +430,14 @@ export default function CalendarView({ team, user, notify, refreshToken = 0, foc
     if (!(start <= end)) return setError("종료일시는 시작일시보다 늦어야 합니다.");
     setBusy(true);
     try {
-      await api(`/teams/${team.id}/events${editing ? `/${editing.id}` : ""}`, json(editing ? "PATCH" : "POST", { title: form.title.trim(), content: form.content.trim(), category: form.category, startAt: form.allDay ? form.startDate : start.toISOString(), endAt: form.allDay ? form.endDate : end.toISOString(), allDay: form.allDay, startReminderMinutes: form.allDay ? null : form.startReminderMinutes, notifyAtEnd: form.allDay ? false : form.notifyAtEnd }));
+      await api(`/teams/${team.id}/events${editing ? `/${editing.id}` : ""}`, json(editing ? "PATCH" : "POST", { title: form.title.trim(), content: form.content.trim(), category: form.category, startAt: form.allDay ? form.startDate : start.toISOString(), endAt: form.allDay ? form.endDate : end.toISOString(), allDay: form.allDay, startReminderMinutes: form.allDay ? null : form.startReminderMinutes, notifyAtEnd: form.allDay ? false : form.notifyAtEnd, recurrence: form.recurrence, timezoneOffsetMinutes: start.getTimezoneOffset() }));
       if (!editing && openDay) { setSearchText(""); setAuthorFilter(""); setCategoryFilter(""); }
       setForm(null); setEditing(null); setLoading(true); await load(); notify(editing ? "일정을 수정했습니다." : "일정을 등록했습니다.");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "일정을 저장하지 못했습니다."); }
     finally { setBusy(false); }
   }
   async function remove(event: EventItem) {
-    if (!window.confirm(`‘${event.title}’ 일정을 삭제할까요?`)) return;
+    if (!window.confirm(event.recurrence && event.recurrence !== "none" ? `‘${event.title}’ 반복 일정을 삭제할까요? 모든 반복이 함께 삭제됩니다.` : `‘${event.title}’ 일정을 삭제할까요?`)) return;
     setBusy(true);
     try { await api(`/teams/${team.id}/events/${event.id}`, json("DELETE")); setDetail(null); setLoading(true); await load(); notify("일정을 삭제했습니다."); }
     catch (cause) { notify(cause instanceof Error ? cause.message : "일정을 삭제하지 못했습니다."); }
@@ -484,11 +488,11 @@ export default function CalendarView({ team, user, notify, refreshToken = 0, foc
                 aria-haspopup="dialog" aria-expanded={openDay === key}
                 onClick={(event: MouseEvent<HTMLButtonElement>) => { if (Date.now() < suppressClickUntil.current) return; showDay(key, event.currentTarget); }}>
                 <span className="day-number">{date.getDate()}</span>
-                <span className="day-events">{singleDayEvents.map(item => <span key={item.id} className={`day-event event-color-${EVENT_CATEGORY_COLORS[item.category]}`} title={item.title}>{item.title}</span>)}</span>
+                <span className="day-events">{singleDayEvents.map(item => <span key={eventKey(item)} className={`day-event event-color-${EVENT_CATEGORY_COLORS[item.category]}`} title={item.title}>{item.title}</span>)}</span>
                 {coverPhoto && <span className="calendar-day-photos" aria-hidden="true"><img key={coverPhoto.id} src={coverPhoto.thumbnailUrl} alt="" width={96} height={72} loading="lazy" onError={event => { event.currentTarget.hidden = true; }} /><span className="calendar-day-photo-count">{dayPreviewPhotos.length > 1 ? `+${dayPreviewPhotos.length - 1}` : "1장"}</span></span>}
               </button>;
             })}
-            {week.bars.map(bar => <button key={bar.event.id} type="button"
+            {week.bars.map(bar => <button key={eventKey(bar.event)} type="button"
               data-calendar-event-bar={bar.event.id}
               className={`calendar-week-bar event-color-${EVENT_CATEGORY_COLORS[bar.event.category]} ${bar.startsBefore ? "starts-before" : ""} ${bar.continuesAfter ? "continues-after" : ""}`}
               style={{ left: `calc(${bar.startIndex * 100 / 7}% + 3px)`, width: `calc(${(bar.endIndex - bar.startIndex + 1) * 100 / 7}% - 6px)`, "--bar-top-desktop": `${36 + bar.lane * DESKTOP_BAR_LANE_STEP}px`, "--bar-top-mobile": `${28 + bar.lane * MOBILE_BAR_LANE_STEP}px` } as CSSProperties}
@@ -498,7 +502,7 @@ export default function CalendarView({ team, user, notify, refreshToken = 0, foc
             </button>)}
           </div>)}
         </div>
-        {activeFilters && <section className="calendar-results" aria-label="검색 결과"><div className="calendar-results-heading"><strong>{month.getMonth() + 1}월 검색 결과</strong><span>{monthResults.length}개</span></div>{monthResults.length ? <div className="calendar-results-list">{monthResults.map(event => <button key={event.id} type="button" onClick={() => openSearchResult(event)}><span className={`calendar-result-color event-color-${EVENT_CATEGORY_COLORS[event.category]}`} /><span><strong>{event.title}</strong><small>{eventDate(event.startAt, event.allDay)} · {EVENT_CATEGORY_LABELS[event.category]} · {event.authorNickname}</small></span></button>)}</div> : <p>조건에 맞는 일정이 없습니다.</p>}</section>}
+        {activeFilters && <section className="calendar-results" aria-label="검색 결과"><div className="calendar-results-heading"><strong>{month.getMonth() + 1}월 검색 결과</strong><span>{monthResults.length}개</span></div>{monthResults.length ? <div className="calendar-results-list">{monthResults.map(event => <button key={eventKey(event)} type="button" onClick={() => openSearchResult(event)}><span className={`calendar-result-color event-color-${EVENT_CATEGORY_COLORS[event.category]}`} /><span><strong>{event.title}</strong><small>{eventDate(event.startAt, event.allDay)} · {EVENT_CATEGORY_LABELS[event.category]} · {event.authorNickname}</small></span></button>)}</div> : <p>조건에 맞는 일정이 없습니다.</p>}</section>}
       </section>
     </div>
     {openDay && typeof document !== "undefined" && createPortal(
@@ -518,7 +522,7 @@ export default function CalendarView({ team, user, notify, refreshToken = 0, foc
             </section>
             <section className="day-folder-section day-folder-events" aria-labelledby="day-events-title">
               <div className="day-folder-section-head"><div><span className="day-folder-section-icon"><CalendarDays size={18} /></span><h3 id="day-events-title">일정</h3></div><div className="day-folder-section-actions"><Pill>{onDay(openDay).length}개</Pill><button type="button" className="secondary-button small" onClick={openNew}><Plus size={15} /> 일정 추가</button></div></div>
-               {loading ? <Loading /> : onDay(openDay).length ? <div className="day-list">{onDay(openDay).map(event => <button key={event.id} className="day-list-item" onClick={() => setDetail(event)}><span className={`event-line event-color-${EVENT_CATEGORY_COLORS[event.category]}`} /><span><strong>{event.title}</strong><small>{EVENT_CATEGORY_LABELS[event.category]} · {EVENT_COLOR_LABELS[EVENT_CATEGORY_COLORS[event.category]]}</small><small><Clock3 size={13} /> {event.allDay ? "종일" : `${localTime(event.startAt)}–${localTime(event.endAt)}`}</small><small><UserRound size={13} /> {event.authorNickname}</small></span></button>)}</div> : <Empty icon={<CalendarDays size={26} />} title={activeFilters ? "조건에 맞는 일정이 없어요" : "이 날의 일정이 없어요"} text={activeFilters ? "필터를 바꾸거나 초기화해 보세요." : "새 일정을 추가해 팀원들과 공유하세요."} />}
+               {loading ? <Loading /> : onDay(openDay).length ? <div className="day-list">{onDay(openDay).map(event => <button key={eventKey(event)} className="day-list-item" onClick={() => setDetail(event)}><span className={`event-line event-color-${EVENT_CATEGORY_COLORS[event.category]}`} /><span><strong>{event.title}</strong><small>{EVENT_CATEGORY_LABELS[event.category]} · {EVENT_COLOR_LABELS[EVENT_CATEGORY_COLORS[event.category]]}</small><small><Clock3 size={13} /> {event.allDay ? "종일" : `${localTime(event.startAt)}–${localTime(event.endAt)}`}{event.recurrence && event.recurrence !== "none" ? ` · ${EVENT_RECURRENCE_LABELS[event.recurrence]} 반복` : ""}</small><small><UserRound size={13} /> {event.authorNickname}</small></span></button>)}</div> : <Empty icon={<CalendarDays size={26} />} title={activeFilters ? "조건에 맞는 일정이 없어요" : "이 날의 일정이 없어요"} text={activeFilters ? "필터를 바꾸거나 초기화해 보세요." : "새 일정을 추가해 팀원들과 공유하세요."} />}
             </section>
           </div>
         </div>
@@ -530,6 +534,8 @@ export default function CalendarView({ team, user, notify, refreshToken = 0, foc
         <label className="field-label">내용<textarea maxLength={2000} rows={3} placeholder="팀원에게 공유할 내용을 적어주세요" value={form.content} onChange={e => setForm({ ...form, content: e.target.value })} /></label>
         <label className="field-label">카테고리<select value={form.category} onChange={e => setForm({ ...form, category: e.target.value as EventCategory })}>{EVENT_CATEGORIES.map(category => <option key={category} value={category}>{EVENT_CATEGORY_LABELS[category]} · {EVENT_COLOR_LABELS[EVENT_CATEGORY_COLORS[category]]}</option>)}</select></label>
         <div className={`event-color-preview event-color-${EVENT_CATEGORY_COLORS[form.category]}`} aria-live="polite">{EVENT_CATEGORY_LABELS[form.category]} · {EVENT_COLOR_LABELS[EVENT_CATEGORY_COLORS[form.category]]} · 카테고리 고정 색상</div>
+        <label className="field-label">반복<select value={form.recurrence} onChange={e => setForm({ ...form, recurrence: e.target.value as EventRecurrence })}>{EVENT_RECURRENCES.map(item => <option key={item} value={item}>{EVENT_RECURRENCE_LABELS[item]}</option>)}</select></label>
+        {editing?.recurrence && editing.recurrence !== "none" && <p className="event-reminder-note">반복 일정을 수정하면 모든 반복에 함께 적용돼요.</p>}
         <label className="toggle-row"><span>종일 일정</span><input type="checkbox" checked={form.allDay} onChange={e => setForm({ ...form, allDay: e.target.checked })} /></label>
         <div className="form-pair"><label className="field-label">시작 날짜<input type="date" required value={form.startDate} onChange={e => setForm({ ...form, startDate: e.target.value })} /></label>{!form.allDay && <label className="field-label">시작 시간<input type="time" required value={form.startTime} onChange={e => setForm({ ...form, startTime: e.target.value })} /></label>}</div>
         <div className="form-pair"><label className="field-label">종료 날짜<input type="date" required value={form.endDate} onChange={e => setForm({ ...form, endDate: e.target.value })} /></label>{!form.allDay && <label className="field-label">종료 시간<input type="time" required value={form.endTime} onChange={e => setForm({ ...form, endTime: e.target.value })} /></label>}</div>
@@ -538,6 +544,6 @@ export default function CalendarView({ team, user, notify, refreshToken = 0, foc
         <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setForm(null)}>취소</button><button className="primary-button" disabled={busy}>{busy ? "저장 중..." : editing ? "수정하기" : "일정 등록"}</button></div>
       </form>
     </Modal>}
-    {detail && <Modal title="일정 상세" onClose={() => setDetail(null)}><div className="event-detail"><span className={`event-detail-category event-color-${EVENT_CATEGORY_COLORS[detail.category]}`}>{EVENT_CATEGORY_LABELS[detail.category]} · {EVENT_COLOR_LABELS[EVENT_CATEGORY_COLORS[detail.category]]}</span><Pill>{detail.allDay ? "종일 일정" : "팀 일정"}</Pill><h3>{detail.title}</h3><p>{detail.content || "작성된 내용이 없습니다."}</p><div className="detail-facts"><div><CalendarDays size={17} /><span>{formatDate(detail.allDay ? `${detail.startAt.slice(0, 10)}T12:00:00` : detail.startAt, { year: "numeric", month: "long", day: "numeric" })}{detail.allDay ? "" : ` ${localTime(detail.startAt)}`}<br />~ {formatDate(detail.allDay ? `${detail.endAt.slice(0, 10)}T12:00:00` : detail.endAt, { year: "numeric", month: "long", day: "numeric" })}{detail.allDay ? "" : ` ${localTime(detail.endAt)}`}</span></div><div><UserRound size={17} /><span>작성자 {detail.authorNickname}</span></div></div>{detail.userId === user.id && <div className="modal-actions"><button className="danger-button" disabled={busy} onClick={() => remove(detail)}><Trash2 size={16} /> 삭제</button><button className="primary-button" onClick={() => openEdit(detail)}><Edit3 size={16} /> 수정</button></div>}</div></Modal>}
+    {detail && <Modal title="일정 상세" onClose={() => setDetail(null)}><div className="event-detail"><span className={`event-detail-category event-color-${EVENT_CATEGORY_COLORS[detail.category]}`}>{EVENT_CATEGORY_LABELS[detail.category]} · {EVENT_COLOR_LABELS[EVENT_CATEGORY_COLORS[detail.category]]}</span><Pill>{detail.allDay ? "종일 일정" : "팀 일정"}</Pill>{detail.recurrence && detail.recurrence !== "none" && <Pill tone="peach"><Repeat size={12} /> {EVENT_RECURRENCE_LABELS[detail.recurrence]} 반복</Pill>}<h3>{detail.title}</h3><p>{detail.content || "작성된 내용이 없습니다."}</p><div className="detail-facts"><div><CalendarDays size={17} /><span>{formatDate(detail.allDay ? `${detail.startAt.slice(0, 10)}T12:00:00` : detail.startAt, { year: "numeric", month: "long", day: "numeric" })}{detail.allDay ? "" : ` ${localTime(detail.startAt)}`}<br />~ {formatDate(detail.allDay ? `${detail.endAt.slice(0, 10)}T12:00:00` : detail.endAt, { year: "numeric", month: "long", day: "numeric" })}{detail.allDay ? "" : ` ${localTime(detail.endAt)}`}</span></div><div><UserRound size={17} /><span>작성자 {detail.authorNickname}</span></div></div><EventPhotos key={detail.id} team={team} event={detail} user={user} day={(() => { const { start, end } = eventDisplayRange(detail); return selected >= start && selected <= end ? selected : start; })()} notify={notify} onChanged={() => setPhotoRequestVersion(version => version + 1)} />{detail.userId === user.id && <div className="modal-actions"><button className="danger-button" disabled={busy} onClick={() => remove(detail)}><Trash2 size={16} /> 삭제</button><button className="primary-button" onClick={() => openEdit(detail)}><Edit3 size={16} /> 수정</button></div>}</div></Modal>}
   </div>;
 }

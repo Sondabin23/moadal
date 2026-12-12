@@ -1,10 +1,11 @@
 # 모아달 웹 HTTP API
 
-총 53개 경로. 대괄호는 URL 경로 매개변수다. 요청·응답 타입과 권한 검사는 링크의 구현에서 확인할 수 있다.
+총 56개 경로. 대괄호는 URL 경로 매개변수다. 요청·응답 타입과 권한 검사는 링크의 구현에서 확인할 수 있다.
 
 | 메서드 | 경로 | 구현 파일 |
 |---|---|---|
 | GET | `/api/health` | [route.ts](web/app/api/health/route.ts) |
+| GET, POST | `/api/internal/reminders` (예약 실행 전용, `CRON_SECRET` 필요) | [route.ts](web/app/api/internal/reminders/route.ts) |
 | GET | `/api/v1/admin/login-lockouts` | [route.ts](web/app/api/v1/admin/login-lockouts/route.ts) |
 | GET | `/api/v1/admin/overview` | [route.ts](web/app/api/v1/admin/overview/route.ts) |
 | POST | `/api/v1/admin/users/[userId]/status` | [route.ts](web/app/api/v1/admin/users/%5BuserId%5D/status/route.ts) |
@@ -44,12 +45,14 @@
 | POST | `/api/v1/teams/[teamId]/join-requests/[requestId]/approve` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/join-requests/%5BrequestId%5D/approve/route.ts) |
 | POST | `/api/v1/teams/[teamId]/join-requests/[requestId]/reject` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/join-requests/%5BrequestId%5D/reject/route.ts) |
 | POST | `/api/v1/teams/[teamId]/leave` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/leave/route.ts) |
+| GET | `/api/v1/teams/[teamId]/memories` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/memories/route.ts) |
 | GET | `/api/v1/teams/[teamId]/members` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/members/route.ts) |
 | PATCH | `/api/v1/teams/[teamId]/members/[userId]/invite-permission` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/members/%5BuserId%5D/invite-permission/route.ts) |
 | PATCH | `/api/v1/teams/[teamId]/my-nickname` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/my-nickname/route.ts) |
 | GET, POST | `/api/v1/teams/[teamId]/photos` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/photos/route.ts) |
 | GET, DELETE | `/api/v1/teams/[teamId]/photos/[photoId]` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/photos/%5BphotoId%5D/route.ts) |
 | PUT | `/api/v1/teams/[teamId]/photos/[photoId]/calendar-cover` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/photos/%5BphotoId%5D/calendar-cover/route.ts) |
+| PUT | `/api/v1/teams/[teamId]/photos/[photoId]/event` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/photos/%5BphotoId%5D/event/route.ts) |
 | GET, POST | `/api/v1/teams/[teamId]/photos/[photoId]/comments` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/photos/%5BphotoId%5D/comments/route.ts) |
 | GET | `/api/v1/teams/[teamId]/photos/[photoId]/image` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/photos/%5BphotoId%5D/image/route.ts) |
 | GET | `/api/v1/teams/invite-preview` | [route.ts](web/app/api/v1/teams/invite-preview/route.ts) |

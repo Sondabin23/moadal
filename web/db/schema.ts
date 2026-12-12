@@ -187,11 +187,17 @@ export const calendarEvents = moadalPrivate.table("calendar_events", {
   allDay: boolean("all_day").notNull().default(false),
   startReminderMinutes: integer("start_reminder_minutes").$type<0 | 10 | 30 | null>(),
   notifyAtEnd: boolean("notify_at_end").notNull().default(false),
+  // One row is the whole series; occurrences are expanded per requested range.
+  recurrence: text("recurrence").$type<"none" | "weekly" | "monthly" | "yearly">().notNull().default("none"),
+  // Date#getTimezoneOffset() of the author when saved; repeats follow that wall-clock date.
+  recurrenceOffsetMinutes: integer("recurrence_offset_minutes").notNull().default(0),
   createdAt: bigint("created_at", { mode: "number" }).notNull(),
   updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
 }, (table) => [
   index("calendar_events_team_start_idx").on(table.teamId, table.startAt),
   index("calendar_events_user_idx").on(table.userId),
+  index("calendar_events_team_recurring_idx").on(table.teamId, table.startAt).where(sql`${table.recurrence} <> 'none'`),
+  check("calendar_events_recurrence_ck", sql`${table.recurrence} IN ('none', 'weekly', 'monthly', 'yearly')`),
 ]);
 
 /** Delivered reminders remain visible in the member's notification center. */
@@ -239,10 +245,13 @@ export const photos = moadalPrivate.table("photos", {
   // Calendar uploads keep their chosen local day; older album uploads use createdAt.
   calendarDate: text("calendar_date"),
   isCalendarCover: boolean("is_calendar_cover").notNull().default(false),
+  // Optional link to the team event the photo belongs to (a trip, a meeting).
+  eventId: text("event_id").references(() => calendarEvents.id, { onDelete: "set null" }),
   createdAt: bigint("created_at", { mode: "number" }).notNull(),
 }, (table) => [
   index("photos_team_created_idx").on(table.teamId, table.createdAt),
   index("photos_team_calendar_date_idx").on(table.teamId, table.calendarDate),
+  index("photos_team_event_idx").on(table.teamId, table.eventId).where(sql`${table.eventId} IS NOT NULL`),
   uniqueIndex("photos_team_calendar_cover_uq").on(table.teamId, table.calendarDate).where(sql`${table.isCalendarCover}`),
   check("photos_cover_date_ck", sql`not ${table.isCalendarCover} or ${table.calendarDate} is not null`),
   index("photos_user_idx").on(table.userId),

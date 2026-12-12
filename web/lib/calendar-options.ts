@@ -35,3 +35,13 @@ export const EVENT_COLOR_LABELS: Record<EventColor, string> = {
   blue: "파랑",
   rose: "분홍",
 };
+
+export const EVENT_RECURRENCES = ["none", "weekly", "monthly", "yearly"] as const;
+export type EventRecurrence = (typeof EVENT_RECURRENCES)[number];
+
+export const EVENT_RECURRENCE_LABELS: Record<EventRecurrence, string> = {
+  none: "반복 안 함",
+  weekly: "매주",
+  monthly: "매월",
+  yearly: "매년",
+};

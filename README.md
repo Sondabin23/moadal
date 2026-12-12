@@ -24,7 +24,7 @@ node scripts/qa-local-runner.mjs
 
 Edge를 사용할 때는 실행 전에 `$env:MOADAL_QA_BROWSER = 'msedge'`를 설정한다. QA 실행기는 임시 로컬 PostgreSQL 호환 DB(PGlite), 사진 저장소 대역, 임의 시험 계정을 만들고 Next.js 개발 서버를 로컬 포트에서 실행한다. 유출 비밀번호 조회는 모의 응답으로 대체한다. 이 명령에는 운영 계정이나 API 키가 필요하지 않다. `web/tmp/qa-20261122-tools/` 안에는 QA 도구 설치용 npm 명세와 잠금파일만 있다.
 
-별도 개발용 Supabase에 직접 연결하려면 `web/.env.local`을 로컬에서 만든 뒤 개발용 DB·Storage 자격을 설정한다. 새 전용 프로젝트에는 `drizzle-postgres/0000…0005`의 SQL과 DB 역할·접속 자격이 필요하다. 개발 서버 실행은 `npm run dev`, 제품 빌드는 `npm run build`, 빌드 후 로컬 실행은 `npm start`다.
+별도 개발용 Supabase에 직접 연결하려면 `web/.env.local`을 로컬에서 만든 뒤 개발용 DB·Storage 자격을 설정한다. 새 전용 프로젝트에는 `drizzle-postgres/0000…0007`의 SQL과 DB 역할·접속 자격이 필요하다. 개발 서버 실행은 `npm run dev`, 제품 빌드는 `npm run build`, 빌드 후 로컬 실행은 `npm start`다.
 
 ## 포함 범위
 
@@ -59,3 +59,13 @@ Edge를 사용할 때는 실행 전에 `$env:MOADAL_QA_BROWSER = 'msedge'`를 �
 - `MOADAL_VAPID_PUBLIC_KEY`
 - `MOADAL_VAPID_PRIVATE_KEY`
 - `MOADAL_PUSH_DELIVERY_ENABLED`
+- `CRON_SECRET`
+
+## 일정 알림 예약 실행
+
+일정 알림을 만들고 브라우저 푸시를 보내는 작업은 `/api/internal/reminders`가 처리한다. `web/vercel.json`의 Vercel Schedules(`event-reminders`)가 15분마다 이 경로를 호출하며, 요청에는 `Authorization: Bearer <CRON_SECRET>`가 필요하다. Vercel 프로젝트 환경 변수에 16자 이상의 임의 문자열로 `CRON_SECRET`을 설정해야 한다.
+
+- Hobby 요금제는 15분보다 짧은 주기를 허용하지 않고 실행 시각에 최대 15분의 지연(jitter)이 있다. 그래서 알림이 정해진 시각보다 늦게 도착할 수 있다.
+- Pro 이상이면 `vercel.json`의 `schedule`을 `* * * * *`로, `jitter`를 `1`로 바꾸면 거의 제시간에 보낼 수 있다.
+- 외부 스케줄러(예: cron-job.org, GitHub Actions)가 같은 헤더로 1분마다 호출해도 된다. 같은 알림은 DB 고유 인덱스로 한 번만 만들어진다.
+- 알림함은 사용자가 열 때도 만들어지므로 예약 실행이 늦어도 알림함 표시는 누락되지 않는다.

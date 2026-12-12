@@ -1,10 +1,11 @@
 import { buildPushPayload } from "@block65/webcrypto-web-push";
-import { and, count, desc, eq, gt, isNull, lt, lte, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { calendarEvents, notifications, pushSubscriptions, teamMembers, users } from "@/db/schema";
 import type { User } from "./auth";
 import { HttpError } from "./http";
+import { expandOccurrences } from "./recurrence";
 
 type Notification = typeof notifications.$inferSelect;
 type PushSubscription = typeof pushSubscriptions.$inferSelect;
@@ -54,7 +55,7 @@ export async function materializeDueNotifications(now = Date.now(), userId?: str
     FROM ${calendarEvents} e
     JOIN ${teamMembers} tm ON tm.team_id=e.team_id
     JOIN ${users} u ON u.id=tm.user_id
-    WHERE e.start_reminder_minutes IN (0,10,30)
+    WHERE e.recurrence='none' AND e.start_reminder_minutes IN (0,10,30)
       AND e.start_at-e.start_reminder_minutes*60000 BETWEEN ${oldest} AND ${now}
       AND tm.joined_at<=e.start_at-e.start_reminder_minutes*60000
       AND e.created_at<=e.start_at-e.start_reminder_minutes*60000
@@ -69,13 +70,57 @@ export async function materializeDueNotifications(now = Date.now(), userId?: str
     FROM ${calendarEvents} e
     JOIN ${teamMembers} tm ON tm.team_id=e.team_id
     JOIN ${users} u ON u.id=tm.user_id
-    WHERE e.notify_at_end=TRUE AND e.end_at BETWEEN ${oldest} AND ${now}
+    WHERE e.recurrence='none' AND e.notify_at_end=TRUE AND e.end_at BETWEEN ${oldest} AND ${now}
       AND tm.joined_at<=e.end_at
       AND e.created_at<=e.end_at
       AND e.updated_at<=e.end_at
       AND u.suspended_at IS NULL ${userFilter}
     ON CONFLICT DO NOTHING
   `);
+  await materializeRecurringNotifications(now, oldest, userId, db);
+}
+
+const MAX_REMINDER_LEAD_MS = 30 * 60_000;
+
+/**
+ * Repeating events have one row per series, so their reminders cannot be selected in SQL.
+ * Each occurrence's due time becomes its own row; the unique index on
+ * (event, user, kind, due) keeps repeated runs and concurrent requests idempotent.
+ */
+async function materializeRecurringNotifications(now: number, oldest: number, userId: string | undefined, db: Database) {
+  const rows = await db.select({ event: calendarEvents, memberId: teamMembers.userId, joinedAt: teamMembers.joinedAt })
+    .from(calendarEvents)
+    .innerJoin(teamMembers, eq(teamMembers.teamId, calendarEvents.teamId))
+    .innerJoin(users, eq(users.id, teamMembers.userId))
+    .where(and(
+      ne(calendarEvents.recurrence, "none"),
+      or(isNotNull(calendarEvents.startReminderMinutes), eq(calendarEvents.notifyAtEnd, true)),
+      lte(calendarEvents.startAt, now + MAX_REMINDER_LEAD_MS),
+      isNull(users.suspendedAt),
+      userId ? eq(teamMembers.userId, userId) : undefined,
+    ));
+  const values: (typeof notifications.$inferInsert)[] = [];
+  for (const { event, memberId, joinedAt } of rows) {
+    const duration = event.endAt - event.startAt;
+    const occurrences = expandOccurrences(event, oldest - duration, now + MAX_REMINDER_LEAD_MS + 1);
+    const eligible = (dueAt: number) => dueAt >= oldest && dueAt <= now &&
+      joinedAt <= dueAt && event.createdAt <= dueAt && event.updatedAt <= dueAt;
+    for (const occurrence of occurrences) {
+      const minutes = event.startReminderMinutes;
+      if (minutes === 0 || minutes === 10 || minutes === 30) {
+        const dueAt = occurrence.startAt - minutes * 60_000;
+        if (eligible(dueAt)) values.push({ id: crypto.randomUUID(), eventId: event.id, teamId: event.teamId, userId: memberId,
+          kind: "START", title: event.title, body: "일정이 곧 시작됩니다.", dueAt, createdAt: now, pushAttempts: 0 });
+      }
+      if (event.notifyAtEnd && eligible(occurrence.endAt)) {
+        values.push({ id: crypto.randomUUID(), eventId: event.id, teamId: event.teamId, userId: memberId,
+          kind: "END", title: event.title, body: "일정이 종료되었습니다.", dueAt: occurrence.endAt, createdAt: now, pushAttempts: 0 });
+      }
+    }
+  }
+  for (let index = 0; index < values.length; index += 500) {
+    await db.insert(notifications).values(values.slice(index, index + 500)).onConflictDoNothing();
+  }
 }
 
 export async function listMyNotifications(user: User) {
@@ -198,10 +243,16 @@ export async function clearFutureEventNotifications(eventId: string): Promise<vo
     .where(and(eq(notifications.eventId, eventId), gt(notifications.dueAt, Date.now())));
 }
 
-/** Cron materializes reminders for all current members, then delivers pending pushes. */
-export async function runDueReminders(now = Date.now(), db: Database = getDb(), settings: ReturnType<typeof vapid> = vapid()) {
+/**
+ * The scheduled route (`app/api/internal/reminders`) materializes reminders for all
+ * current members, then delivers pending pushes.
+ */
+export async function runDueReminders(now = Date.now(), db: Database = getDb(), settings: ReturnType<typeof vapid> = vapid()): Promise<{ pushEnabled: boolean; processed: number }> {
   await materializeDueNotifications(now, undefined, db);
-  if (!settings.deliveryEnabled || !settings.subject || !settings.publicKey || !settings.privateKey) return;
+  if (!settings.deliveryEnabled || !settings.subject || !settings.publicKey || !settings.privateKey) {
+    return { pushEnabled: false, processed: 0 };
+  }
+  let processed = 0;
   const pending = await db.select({ notification: notifications }).from(notifications)
     .innerJoin(teamMembers, and(eq(teamMembers.teamId, notifications.teamId), eq(teamMembers.userId, notifications.userId)))
     .innerJoin(users, eq(users.id, notifications.userId))
@@ -219,5 +270,7 @@ export async function runDueReminders(now = Date.now(), db: Database = getDb(), 
     const subscriptions = await db.select().from(pushSubscriptions)
       .where(eq(pushSubscriptions.userId, notification.userId));
     await deliverNotification(notification, subscriptions, db, settings);
+    processed++;
   }
+  return { pushEnabled: true, processed };
 }

@@ -16,6 +16,7 @@ const { PGLiteSocketServer } = requireTools("@electric-sql/pglite-socket");
 const { chromium } = requireTools("playwright-core");
 let origin;
 const password = randomBytes(18).toString("hex");
+const cronSecret = randomBytes(24).toString("hex");
 const records = [];
 const photosInStorage = new Map();
 
@@ -104,7 +105,8 @@ let next;
 try {
   await db.exec("CREATE ROLE anon; CREATE ROLE authenticated;");
   for (const file of ["0000_left_leader.sql", "0001_private_access.sql", "0003_app_role.sql",
-    "0004_login_lockout_visibility.sql", "0005_calendar_photo_cover.sql"]) {
+    "0004_login_lockout_visibility.sql", "0005_calendar_photo_cover.sql", "0006_photo_event_link.sql",
+    "0007_event_recurrence.sql"]) {
     await db.exec(await readFile(join(root, "drizzle-postgres", file), "utf8"));
   }
   await socket.start();
@@ -143,6 +145,7 @@ try {
     "MOADAL_VAPID_PUBLIC_KEY",
     "MOADAL_VAPID_PRIVATE_KEY",
     "MOADAL_PUSH_DELIVERY_ENABLED",
+    "CRON_SECRET",
   ];
   const blankServiceSettings = Object.fromEntries(externalSettings.map(name => [name, ""]));
   const env = {
@@ -154,6 +157,7 @@ try {
     DATABASE_URL: `postgresql://postgres@127.0.0.1:${dbPort}/postgres`,
     SUPABASE_URL: `http://127.0.0.1:${storage.address().port}`,
     SUPABASE_SECRET_KEY: "qa-local-placeholder", SUPABASE_STORAGE_BUCKET: "qa-photos",
+    CRON_SECRET: cronSecret,
     TZ: "Asia/Seoul",
   };
   next = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "--webpack", "--hostname", "127.0.0.1", "--port", String(appPort)], {
@@ -351,6 +355,103 @@ try {
       await mutation(`/notifications/${ownerAlerts[0].id}/read`, owner, "PATCH");
       assert.ok((await alerts(owner)).find(x => x.id === ownerAlerts[0].id).readAt);
       assert.equal((await api("/notifications/push-config", { person: owner })).payload.available, false);
+    });
+    const runReminders = async (authorization, status = 200) => {
+      const response = await fetch(origin + "/api/internal/reminders", {
+        method: "POST", headers: authorization ? { Authorization: authorization } : {}, signal: AbortSignal.timeout(90_000),
+      });
+      assert.equal(response.status, status, `scheduled reminders: expected ${status}, received ${response.status}`);
+      return response.json();
+    };
+    await check("PUSH-01", async () => {
+      await runReminders(undefined, 401);
+      await runReminders("Bearer wrong-secret-value-0000", 401);
+      const result = await runReminders(`Bearer ${cronSecret}`);
+      assert.equal(result.ok, true);
+      assert.equal(result.pushEnabled, false);
+      return "scheduled route rejects missing/wrong secret and runs with CRON_SECRET";
+    });
+    await check("ALB-EVT-01", async () => {
+      const base = teamPath() + "/photos";
+      const trip = (await mutation(teamPath() + "/events", owner, "POST", eventBody("QA 여행 사진"), 201)).payload.event;
+      const linkedForm = photoForm();
+      linkedForm.append("eventId", trip.id);
+      const linked = (await mutation(base, member, "POST", linkedForm, 201)).payload.photos[0];
+      assert.equal(linked.eventId, trip.id);
+      assert.deepEqual((await api(base + `?eventId=${trip.id}`, { person: owner })).payload.photos.map(x => x.id), [linked.id]);
+      await api(base + `?eventId=${trip.id}`, { person: outsider, status: 403 });
+      await api(base + `?eventId=${trip.id}&day=${day}`, { person: owner, status: 400 });
+      const unknown = photoForm();
+      unknown.append("eventId", crypto.randomUUID());
+      await mutation(base, owner, "POST", unknown, 404);
+      await mutation(base + "/" + photo.id + "/event", member, "PUT", { eventId: trip.id }, 403);
+      assert.equal((await mutation(base + "/" + photo.id + "/event", owner, "PUT", { eventId: trip.id })).payload.photo.eventId, trip.id);
+      assert.equal((await api(base + `?eventId=${trip.id}`, { person: member })).payload.photos.length, 2);
+      assert.equal((await mutation(base + "/" + photo.id + "/event", owner, "PUT", { eventId: null })).payload.photo.eventId, null);
+      await mutation(teamPath() + "/events/" + trip.id, owner, "DELETE");
+      assert.equal((await api(base + "/" + linked.id, { person: member })).payload.photo.eventId, null);
+      return "upload into event, link/unlink by uploader only, event deletion keeps the photo";
+    });
+    await check("MEM-01", async () => {
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date());
+      const yearsBack = today.endsWith("-02-29") ? 4 : 1;
+      const pastDay = `${Number(today.slice(0, 4)) - yearsBack}${today.slice(4)}`;
+      const pastForm = photoForm();
+      pastForm.set("calendarDate", pastDay);
+      const pastPhoto = (await mutation(teamPath() + "/photos", owner, "POST", pastForm, 201)).payload.photos[0];
+      const pastEvent = (await mutation(teamPath() + "/events", owner, "POST", eventBody("QA 작년 오늘", { startAt: pastDay, endAt: pastDay }), 201)).payload.event;
+      const path = teamPath() + `/memories?date=${today}&offsetMinutes=-540`;
+      const { memories } = (await api(path, { person: member })).payload;
+      const group = memories.find(x => x.yearsAgo === yearsBack);
+      assert.ok(group, "a memory group for the past year");
+      assert.equal(group.date, pastDay);
+      assert.ok(group.photos.some(x => x.id === pastPhoto.id));
+      assert.ok(group.events.some(x => x.id === pastEvent.id));
+      assert.ok(!memories.some(x => x.photos.some(item => item.id === photo.id)), "this year's photos are not memories");
+      await api(path, { person: outsider, status: 403 });
+      await api(teamPath() + "/memories?date=2026-13-01&offsetMinutes=-540", { person: member, status: 400 });
+      await api(teamPath() + `/memories?date=${today}&offsetMinutes=9999`, { person: member, status: 400 });
+      return `${yearsBack}년 전 오늘 photo and event returned`;
+    });
+    await check("REC-01", async () => {
+      const base = teamPath() + "/events";
+      const weekly = (await mutation(base, owner, "POST", eventBody("QA 매주 모임", {
+        category: "meeting", startAt: `${month}-01`, endAt: `${month}-01`, recurrence: "weekly",
+      }), 201)).payload.event;
+      assert.equal(weekly.recurrence, "weekly");
+      const occurrences = (await api(base + `?month=${month}`, { person: member })).payload.events.filter(x => x.id === weekly.id);
+      assert.ok(occurrences.length >= 4, `expected weekly occurrences, received ${occurrences.length}`);
+      assert.equal(new Set(occurrences.map(x => x.occurrenceKey)).size, occurrences.length);
+      assert.deepEqual(occurrences.slice(0, 3).map(x => x.startAt.slice(0, 10)), [`${month}-01`, `${month}-08`, `${month}-15`]);
+      assert.ok(occurrences.every(x => x.seriesStartAt.startsWith(`${month}-01`)));
+      const [year, monthNumber] = month.split("-").map(Number);
+      const following = monthNumber === 12 ? `${year + 1}-01` : `${year}-${String(monthNumber + 1).padStart(2, "0")}`;
+      assert.ok((await api(base + `?month=${following}`, { person: member })).payload.events.some(x => x.id === weekly.id));
+      await mutation(base, owner, "POST", eventBody("너무 긴 반복", { startAt: `${month}-01`, endAt: `${month}-09`, recurrence: "weekly" }), 400);
+      await mutation(base, owner, "POST", eventBody("잘못된 반복", { recurrence: "daily" }), 400);
+      await mutation(base + "/" + weekly.id, member, "PATCH", { recurrence: "none" }, 403);
+      assert.equal((await mutation(base + "/" + weekly.id, owner, "PATCH", { recurrence: "none" })).payload.event.recurrence, "none");
+      assert.equal((await api(base + `?month=${month}`, { person: member })).payload.events.filter(x => x.id === weekly.id).length, 1);
+      await mutation(base + "/" + weekly.id, owner, "DELETE");
+      return `${occurrences.length} weekly occurrences, validation and stop-repeat`;
+    });
+    await check("REC-02", async () => {
+      const id = (await mutation(teamPath() + "/events", owner, "POST", {
+        title: "QA 반복 알림", category: "general", allDay: false, startAt: date(120000), endAt: date(180000),
+        startReminderMinutes: 0, recurrence: "weekly", timezoneOffsetMinutes: -540,
+      }, 201)).payload.event.id;
+      const now = Date.now(), week = 7 * 86_400_000;
+      // Last week's occurrence is outside the lookback; this week's starts right now.
+      await db.query("update moadal_private.calendar_events set start_at=$1,end_at=$2,created_at=$3,updated_at=$3 where id=$4",
+        [now - week - 5, now - week + 60_000, now - 8 * 86_400_000, id]);
+      await runReminders(`Bearer ${cronSecret}`);
+      await runReminders(`Bearer ${cronSecret}`);
+      const rows = (await db.query("select user_id, kind, due_at from moadal_private.notifications where event_id=$1", [id])).rows;
+      assert.equal(rows.length, 2, `one START reminder per member, received ${rows.length}`);
+      assert.ok(rows.every(row => row.kind === "START" && Math.abs(Number(row.due_at) - (now - 5)) < 1000));
+      assert.ok((await api("/notifications", { person: member })).payload.notifications.some(x => x.eventId === id));
+      await mutation(teamPath() + "/events/" + id, owner, "DELETE");
+      return "scheduled run creates one reminder per member for the current occurrence, idempotently";
     });
     await check("ADMIN-01", async () => {
       await api("/admin/overview", { person: owner, status: 403 });

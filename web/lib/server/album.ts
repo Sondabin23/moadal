@@ -1,7 +1,7 @@
 import { and, desc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import sharp from "sharp";
 import { getDb } from "@/db";
-import { comments, photos, teamMembers, users } from "@/db/schema";
+import { calendarEvents, comments, photos, teamMembers, users } from "@/db/schema";
 import { HttpError } from "@/lib/server/http";
 import { imageStorage } from "@/lib/server/storage";
 
@@ -37,6 +37,22 @@ export function parseCalendarDate(value: FormDataEntryValue | string | null): st
     throw new HttpError(400, "사진을 표시할 날짜를 확인해주세요.");
   }
   return value;
+}
+
+/** Event ids are UUIDs created by the server; anything else cannot name a team event. */
+export function parseEventId(value: FormDataEntryValue | string | null | undefined): string | null {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
+    throw new HttpError(400, "연결할 일정을 확인해주세요.");
+  }
+  return value.toLowerCase();
+}
+
+/** A photo may only point at an event of the same team. */
+async function requireTeamEvent(teamId: string, eventId: string): Promise<void> {
+  const [event] = await getDb().select({ id: calendarEvents.id }).from(calendarEvents)
+    .where(and(eq(calendarEvents.id, eventId), eq(calendarEvents.teamId, teamId))).limit(1);
+  if (!event) throw new HttpError(404, "연결할 일정을 찾을 수 없습니다.");
 }
 
 const UTC_TIMESTAMP = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?Z$/;
@@ -98,12 +114,13 @@ export interface PhotoView {
   fileType: string;
   calendarDate: string | null;
   isCalendarCover: boolean;
+  eventId: string | null;
   createdAt: string;
   imageUrl: string;
   thumbnailUrl: string;
 }
 
-function photoView(photo: PhotoRecord, uploaderNickname: string): PhotoView {
+export function photoView(photo: PhotoRecord, uploaderNickname: string): PhotoView {
   const base = `/api/v1/teams/${encodeURIComponent(photo.teamId)}/photos/${encodeURIComponent(photo.id)}`;
   return {
     id: photo.id,
@@ -114,6 +131,7 @@ function photoView(photo: PhotoRecord, uploaderNickname: string): PhotoView {
     fileType: photo.fileType,
     calendarDate: photo.calendarDate,
     isCalendarCover: photo.isCalendarCover ?? false,
+    eventId: photo.eventId ?? null,
     createdAt: new Date(photo.createdAt).toISOString(),
     imageUrl: `${base}/image`,
     thumbnailUrl: `${base}/image?variant=thumbnail`,
@@ -219,6 +237,32 @@ export async function listPhotos(teamId: string, range: PhotoRange | null = null
   return rows.map(({ photo, uploaderNickname }) => photoView(photo, uploaderNickname));
 }
 
+/** Photos linked to one event, newest first. */
+export async function listEventPhotos(teamId: string, eventId: string): Promise<PhotoView[]> {
+  await requireTeamEvent(teamId, eventId);
+  const rows = await getDb()
+    .select({ photo: photos, uploaderNickname: sql<string>`coalesce(${teamMembers.teamNickname}, ${users.nickname})` })
+    .from(photos)
+    .innerJoin(users, eq(photos.userId, users.id))
+    .leftJoin(teamMembers, and(eq(teamMembers.teamId, photos.teamId), eq(teamMembers.userId, photos.userId)))
+    .where(and(eq(photos.teamId, teamId), eq(photos.eventId, eventId)))
+    .orderBy(desc(photos.createdAt), desc(photos.id))
+    .limit(200);
+  return rows.map(({ photo, uploaderNickname }) => photoView(photo, uploaderNickname));
+}
+
+/** The uploader links their photo to a team event, or clears the link with null. */
+export async function setPhotoEvent(teamId: string, photoId: string, userId: string, eventId: string | null): Promise<PhotoView> {
+  const photo = await getPhotoRecord(teamId, photoId);
+  if (photo.userId !== userId) throw new HttpError(403, "본인이 업로드한 사진만 일정에 연결할 수 있습니다.");
+  if (eventId) await requireTeamEvent(teamId, eventId);
+  const [updated] = await getDb().update(photos).set({ eventId })
+    .where(and(eq(photos.id, photoId), eq(photos.teamId, teamId), eq(photos.userId, userId)))
+    .returning({ id: photos.id });
+  if (!updated) throw new HttpError(404, "사진을 찾을 수 없습니다.");
+  return getPhoto(teamId, photoId);
+}
+
 export async function getPhotoRecord(teamId: string, photoId: string): Promise<PhotoRecord> {
   const [photo] = await getDb()
     .select()
@@ -269,6 +313,7 @@ export async function uploadPhotos(
   const files = collectFiles(form, "files");
   const thumbnails = collectFiles(form, "thumbnails");
   const calendarDate = parseCalendarDate(form.get("calendarDate"));
+  const eventId = parseEventId(form.get("eventId"));
   if (files.length < 1 || files.length > MAX_FILES) {
     throw new HttpError(400, "사진을 한 번에 1장부터 10장까지 선택해주세요.");
   }
@@ -280,6 +325,7 @@ export async function uploadPhotos(
     .where(and(eq(teamMembers.teamId, teamId), eq(teamMembers.userId, userId)))
     .limit(1);
   const displayNickname = membership?.teamNickname ?? uploaderNickname;
+  if (eventId) await requireTeamEvent(teamId, eventId);
   // Reject oversized files before reading even one into memory.
   for (const [index, file] of [...files, ...thumbnails].entries()) {
     const limit = index < files.length ? MAX_IMAGE_BYTES : MAX_THUMBNAIL_BYTES;
@@ -319,6 +365,7 @@ export async function uploadPhotos(
         fileSize: original.bytes.byteLength,
         fileType: original.mime,
         calendarDate,
+        eventId,
         createdAt,
       });
     }

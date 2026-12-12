@@ -1,5 +1,6 @@
 import { HttpError } from "@/lib/server/http";
-import { EVENT_CATEGORIES, EVENT_CATEGORY_COLORS, EVENT_COLORS, type EventCategory, type EventColor } from "@/lib/calendar-options";
+import { EVENT_CATEGORIES, EVENT_CATEGORY_COLORS, EVENT_COLORS, EVENT_RECURRENCES, type EventCategory, type EventColor, type EventRecurrence } from "@/lib/calendar-options";
+import { MAX_RECURRING_DURATION_MS } from "@/lib/server/recurrence";
 
 export type CalendarInput = {
   title: string;
@@ -11,6 +12,8 @@ export type CalendarInput = {
   allDay: boolean;
   startReminderMinutes: 0 | 10 | 30 | null;
   notifyAtEnd: boolean;
+  recurrence: EventRecurrence;
+  recurrenceOffsetMinutes: number;
 };
 
 const TITLE_MAX_LENGTH = 120;
@@ -126,6 +129,31 @@ function endReminder(value: unknown): boolean {
   return value;
 }
 
+function eventRecurrence(value: unknown): EventRecurrence {
+  if (value === undefined) return "none";
+  if (typeof value !== "string" || !EVENT_RECURRENCES.some(item => item === value)) {
+    throw new HttpError(400, "반복 설정은 반복 안 함, 매주, 매월, 매년 중에서 선택해주세요.");
+  }
+  return value as EventRecurrence;
+}
+
+function offsetMinutes(value: unknown, fallback: number): number {
+  if (value === undefined) return fallback;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < -840 || value > 840) {
+    throw new HttpError(400, "시간대 정보를 확인해주세요.");
+  }
+  return value;
+}
+
+/** Two occurrences of one series must never overlap. All-day dates need no offset. */
+function normalizeRecurrence(input: CalendarInput): CalendarInput {
+  if (input.recurrence === "none") return { ...input, recurrenceOffsetMinutes: 0 };
+  if (input.endAt - input.startAt > MAX_RECURRING_DURATION_MS[input.recurrence]) {
+    throw new HttpError(400, "반복 일정의 기간은 반복 간격보다 짧아야 합니다.");
+  }
+  return input.allDay ? { ...input, recurrenceOffsetMinutes: 0 } : input;
+}
+
 function requireTimedReminders(input: CalendarInput): void {
   if (input.allDay && (input.startReminderMinutes !== null || input.notifyAtEnd)) {
     throw new HttpError(400, "알림을 사용하려면 일정의 시작과 종료 시간을 지정해주세요.");
@@ -149,15 +177,17 @@ export function parseCalendarCreate(value: unknown): CalendarInput {
     allDay,
     startReminderMinutes: reminderMinutes(body.startReminderMinutes),
     notifyAtEnd: endReminder(body.notifyAtEnd),
+    recurrence: eventRecurrence(body.recurrence),
+    recurrenceOffsetMinutes: offsetMinutes(body.timezoneOffsetMinutes, 0),
   };
   requireOrder(input.startAt, input.endAt, input.allDay);
   requireTimedReminders(input);
-  return input;
+  return normalizeRecurrence(input);
 }
 
 export function parseCalendarUpdate(value: unknown, current: CalendarInput): CalendarInput {
   const body = objectBody(value);
-  const allowed = ["title", "content", "category", "color", "startAt", "endAt", "allDay", "startReminderMinutes", "notifyAtEnd"];
+  const allowed = ["title", "content", "category", "color", "startAt", "endAt", "allDay", "startReminderMinutes", "notifyAtEnd", "recurrence"];
   if (!allowed.some((key) => Object.hasOwn(body, key))) {
     throw new HttpError(400, "수정할 내용을 입력해주세요.");
   }
@@ -186,9 +216,11 @@ export function parseCalendarUpdate(value: unknown, current: CalendarInput): Cal
     allDay,
     startReminderMinutes: body.startReminderMinutes === undefined ? current.startReminderMinutes : reminderMinutes(body.startReminderMinutes),
     notifyAtEnd: body.notifyAtEnd === undefined ? current.notifyAtEnd : endReminder(body.notifyAtEnd),
+    recurrence: body.recurrence === undefined ? current.recurrence : eventRecurrence(body.recurrence),
+    recurrenceOffsetMinutes: offsetMinutes(body.timezoneOffsetMinutes, current.recurrenceOffsetMinutes),
   };
   requireTimedReminders(input);
-  return input;
+  return normalizeRecurrence(input);
 }
 
 export type CalendarSearch = { query: string; authorId: string | null; category: EventCategory | null; color: EventColor | null };

@@ -1,5 +1,5 @@
-import { listPhotos, parseCalendarDate, parsePhotoCalendarRange, parsePhotoRange, uploadPhotos } from "@/lib/server/album";
-import { assertSameOrigin, errorResponse, readImageForm } from "@/lib/server/http";
+import { listEventPhotos, listPhotos, parseCalendarDate, parseEventId, parsePhotoCalendarRange, parsePhotoRange, uploadPhotos } from "@/lib/server/album";
+import { assertSameOrigin, errorResponse, HttpError, readImageForm } from "@/lib/server/http";
 import { requireTeamMember } from "@/lib/server/permissions";
 
 type Context = { params: Promise<{ teamId: string }> };
@@ -10,6 +10,13 @@ export async function GET(request: Request, context: Context): Promise<Response>
     const { teamId } = await context.params;
     await requireTeamMember(teamId);
     const query = new URL(request.url).searchParams;
+    const eventId = parseEventId(query.get("eventId"));
+    if (eventId) {
+      if (["from", "to", "day", "calendarFrom", "calendarTo"].some(key => query.has(key))) {
+        throw new HttpError(400, "일정별 사진 조회에는 날짜 조건을 함께 사용할 수 없습니다.");
+      }
+      return Response.json({ photos: await listEventPhotos(teamId, eventId) });
+    }
     const range = parsePhotoRange(query.get("from"), query.get("to"));
     const calendarDay = parseCalendarDate(query.get("day"));
     const calendarRange = parsePhotoCalendarRange(query.get("calendarFrom"), query.get("calendarTo"));
@@ -19,7 +26,7 @@ export async function GET(request: Request, context: Context): Promise<Response>
   }
 }
 
-// ALB-02..05: multipart fields `files` (1..10) and optional `thumbnails`.
+// ALB-02..05: multipart fields `files` (1..10), optional `thumbnails`, `calendarDate` and `eventId`.
 export async function POST(request: Request, context: Context): Promise<Response> {
   try {
     assertSameOrigin(request);

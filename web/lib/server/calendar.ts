@@ -11,23 +11,45 @@ import {
 import { parseCalendarCreate, parseCalendarSearch, parseCalendarUpdate, parseEventRange, parseMonth } from "@/lib/server/calendar-validation";
 import { clearFutureEventNotifications } from "@/lib/server/notifications";
 import { EVENT_CATEGORY_COLORS } from "@/lib/calendar-options";
+import { expandOccurrences, type Occurrence } from "@/lib/server/recurrence";
 
 export type CalendarEvent = Omit<CalendarRow, "startAt" | "endAt" | "createdAt" | "updatedAt"> & {
   startAt: string;
   endAt: string;
   createdAt: string;
   updatedAt: string;
+  /** For an occurrence of a repeating event: the series' own dates (used when editing). */
+  seriesStartAt?: string;
+  seriesEndAt?: string;
+  /** Unique per occurrence; `id` stays the series id so edit and delete act on the series. */
+  occurrenceKey?: string;
 };
 
-function serialize(row: CalendarRow): CalendarEvent {
-  return {
+function serialize(row: CalendarRow, occurrence?: Occurrence): CalendarEvent {
+  const event: CalendarEvent = {
     ...row,
     color: EVENT_CATEGORY_COLORS[row.category],
-    startAt: new Date(row.startAt).toISOString(),
-    endAt: new Date(row.endAt).toISOString(),
+    startAt: new Date(occurrence?.startAt ?? row.startAt).toISOString(),
+    endAt: new Date(occurrence?.endAt ?? row.endAt).toISOString(),
     createdAt: new Date(row.createdAt).toISOString(),
     updatedAt: new Date(row.updatedAt).toISOString(),
   };
+  if (row.recurrence !== "none") {
+    event.seriesStartAt = new Date(row.startAt).toISOString();
+    event.seriesEndAt = new Date(row.endAt).toISOString();
+    event.occurrenceKey = `${row.id}:${occurrence?.startAt ?? row.startAt}`;
+  }
+  return event;
+}
+
+/** Repeating rows become one entry per occurrence inside the range, ordered by start. */
+function expandRows(rows: CalendarRow[], range: { start: number; end: number } | null): CalendarEvent[] {
+  if (!range) return rows.map(row => serialize(row));
+  const entries = rows.flatMap(row => row.recurrence === "none"
+    ? [{ row, occurrence: { startAt: row.startAt, endAt: row.endAt } }]
+    : expandOccurrences(row, range.start, range.end).map(occurrence => ({ row, occurrence })));
+  entries.sort((a, b) => a.occurrence.startAt - b.occurrence.startAt || a.row.id.localeCompare(b.row.id));
+  return entries.map(({ row, occurrence }) => serialize(row, occurrence));
 }
 
 async function accessibleEvent(teamId: string, eventId: string): Promise<CalendarRow> {
@@ -42,7 +64,7 @@ export async function listTeamEvents(teamId: string, monthValue: string | null, 
   await requireTeamMember(teamId);
   const range = parseEventRange(from, to) ?? parseMonth(monthValue);
   const search = parseCalendarSearch(query);
-  return (await listCalendarRows(teamId, range, search)).map(serialize);
+  return expandRows(await listCalendarRows(teamId, range, search), range);
 }
 
 export async function getTeamEvent(teamId: string, eventId: string): Promise<CalendarEvent> {
