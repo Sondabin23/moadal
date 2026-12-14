@@ -4,6 +4,7 @@ import { getDb } from "@/db";
 import { adminActions, calendarEvents, comments, loginAttempts, photos, pushSubscriptions, sessions, teamMembers, teams, users } from "@/db/schema";
 import { type User } from "./auth";
 import { HttpError } from "./http";
+import { getStorageByTeam } from "./usage";
 
 export async function getAdminOverview() {
   const db = getDb();
@@ -24,7 +25,7 @@ export async function getAdminOverview() {
 
   const userIds = userRows.map(row => row.id);
   const teamIds = teamRows.map(row => row.id);
-  const [userMemberships, teamMemberships, eventCounts, photoCounts] = await Promise.all([
+  const [userMemberships, teamMemberships, eventCounts, photoCounts, storage] = await Promise.all([
     userIds.length ? db.select({ id: teamMembers.userId, value: count() }).from(teamMembers)
       .where(inArray(teamMembers.userId, userIds)).groupBy(teamMembers.userId) : [],
     teamIds.length ? db.select({ id: teamMembers.teamId, value: count() }).from(teamMembers)
@@ -33,7 +34,9 @@ export async function getAdminOverview() {
       .where(inArray(calendarEvents.teamId, teamIds)).groupBy(calendarEvents.teamId) : [],
     teamIds.length ? db.select({ id: photos.teamId, value: count() }).from(photos)
       .where(inArray(photos.teamId, teamIds)).groupBy(photos.teamId) : [],
+    getStorageByTeam(),
   ]);
+  const storageBytes = [...storage.values()].reduce((sum, row) => sum + row.bytes, 0);
   const byId = (rows: { id: string; value: number }[]) => new Map(rows.map(row => [row.id, row.value]));
   const usersTeams = byId(userMemberships);
   const members = byId(teamMemberships);
@@ -43,7 +46,7 @@ export async function getAdminOverview() {
   return {
     stats: { users: userTotal[0]?.value ?? 0, teams: teamTotal[0]?.value ?? 0,
       events: eventTotal[0]?.value ?? 0, photos: photoTotal[0]?.value ?? 0,
-      comments: commentTotal[0]?.value ?? 0 },
+      comments: commentTotal[0]?.value ?? 0, storageBytes },
     users: userRows.map(row => ({ ...row,
       email: row.email.endsWith("@internal.moadal") ? "" : row.email,
       createdAt: new Date(row.createdAt).toISOString(),
@@ -52,7 +55,9 @@ export async function getAdminOverview() {
     })),
     teams: teamRows.map(row => ({ id: row.id, name: row.name,
       ownerNickname: row.ownerNickname ?? "알 수 없음", memberCount: members.get(row.id) ?? 0,
-      eventCount: events.get(row.id) ?? 0, photoCount: teamPhotos.get(row.id) ?? 0 })),
+      eventCount: events.get(row.id) ?? 0, photoCount: teamPhotos.get(row.id) ?? 0,
+      storageBytes: storage.get(row.id)?.bytes ?? 0 }))
+      .sort((a, b) => b.storageBytes - a.storageBytes),
     recentActions: actions.map(row => ({ ...row, createdAt: new Date(row.createdAt).toISOString() })),
   };
 }

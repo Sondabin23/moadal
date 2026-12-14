@@ -35,6 +35,7 @@ function serialize(row: Notification) {
   return {
     id: row.id,
     eventId: row.eventId,
+    photoId: row.photoId,
     teamId: row.teamId,
     kind: row.kind,
     title: row.title,
@@ -209,6 +210,13 @@ export async function removePushSubscription(user: User, input: unknown) {
     .where(and(eq(pushSubscriptions.userId, user.id), eq(pushSubscriptions.endpoint, parsed.data.endpoint)));
 }
 
+function notificationUrl(row: Notification): string {
+  const team = `teamId=${encodeURIComponent(row.teamId)}`;
+  if (row.eventId) return `/?${team}&eventId=${encodeURIComponent(row.eventId)}`;
+  if (row.photoId) return `/?${team}&photoId=${encodeURIComponent(row.photoId)}`;
+  return `/?${team}`;
+}
+
 async function deliverNotification(row: Notification, subscriptions: PushSubscription[], db: Database, settings: ReturnType<typeof vapid>) {
   if (!settings.deliveryEnabled || !settings.subject || !settings.publicKey || !settings.privateKey) return;
   let retryableFailure = false;
@@ -219,8 +227,8 @@ async function deliverNotification(row: Notification, subscriptions: PushSubscri
         continue;
       }
       const payload = await buildPushPayload({
-        data: JSON.stringify({ notificationId: row.id, eventId: row.eventId, teamId: row.teamId,
-          title: row.title, body: row.body, url: `/?teamId=${encodeURIComponent(row.teamId)}&eventId=${encodeURIComponent(row.eventId)}` }),
+        data: JSON.stringify({ notificationId: row.id, eventId: row.eventId, photoId: row.photoId, teamId: row.teamId,
+          title: row.title, body: row.body, url: notificationUrl(row) }),
         options: { ttl: 3600 },
       }, { endpoint: sub.endpoint, expirationTime: sub.expirationTime, keys: { p256dh: sub.p256dh, auth: sub.auth } }, {
         subject: settings.subject, publicKey: settings.publicKey, privateKey: settings.privateKey,

@@ -30,6 +30,12 @@
 | 지난 오늘의 추억 | 홈에서 예전 해의 같은 월·일에 올린 사진과 반복이 아닌 일정을 연도별로 보여준다. 2월 28일(평년)에는 2월 29일 기록도 포함한다. 내용이 없으면 카드를 숨긴다. | `HomeView.tsx`, `memories.ts`, `teams/[teamId]/memories` 라우트 |
 | 반복 일정 | 매주·매월·매년 반복을 지원한다. 한 행이 반복 전체를 나타내며, 조회 기간 안의 회차를 서버가 펼쳐 반환한다. 해당 날짜가 없는 달(31일, 2월 29일)은 건너뛴다. 수정·삭제는 반복 전체에 적용되며, 한 회차의 기간은 반복 간격보다 짧아야 한다. | `CalendarView.tsx`, `recurrence.ts`, `calendar.ts`, `calendar-validation.ts`, `drizzle-postgres/0007_event_recurrence.sql` |
 | 참석 여부 | 모임·여행 일정 상세에서 팀원마다 참석·미정·불참을 고르고, 응답 수와 응답자를 본다. 같은 버튼을 다시 누르면 응답을 지운다. 반복 일정은 회차마다 따로 응답한다. 현재 팀원의 응답만 집계하고, 일정을 지우면 응답도 함께 지워진다. | `EventRsvp.tsx`, `rsvp.ts`, `events/[eventId]/rsvp` 라우트, `drizzle-postgres/0009_event_rsvps.sql` |
+| 비밀번호 찾기 | 내 정보에서 비밀번호를 다시 확인한 뒤 복구 코드 10개(`XXXX-XXXX-XXXX`)를 만든다. 코드는 한 번만 보여주고 DB에는 사용자별 SHA-256 해시만 저장한다. 다시 만들면 이전 코드는 모두 무효가 된다. 로그인 화면의 "비밀번호를 잊으셨나요?"에서 아이디·복구 코드·새 비밀번호를 입력하면 코드 하나를 소모하고 비밀번호를 바꾸며 모든 세션과 푸시 구독을 끊는다. 없는 아이디와 틀린 코드는 같은 401 메시지를 반환하고, IP 시간당 20회·계정 시간당 5회로 제한한다. 코드를 잃은 경우 관리자가 임시 비밀번호를 발급하며, 그 계정은 로그인 후 비밀번호 변경을 안내받는다(`password_change_required`). | `PasswordReset.tsx`, `RecoveryCodesCard.tsx`, `recovery.ts`, `signup-throttle.ts`, `auth/recover`·`users/me/recovery-codes`·`admin/users/[userId]/temporary-password` 라우트 |
+| 기본 팀 | 팀 전환 메뉴, 팀 관리, 내 정보의 별 버튼으로 로그인 후 먼저 열 팀을 지정·해제한다. 멤버십 행(`team_members.is_default`)에 저장하므로 팀을 나가거나 팀이 삭제되면 함께 풀린다. 사용자당 하나만 허용한다(부분 고유 인덱스). 로그인 후 열리는 순서는 초대 링크 팀 → 기본 팀 → 이 브라우저에서 마지막으로 본 팀 → 첫 팀이다. | `App.tsx`, `ProfileView.tsx`, `TeamView.tsx`, `team-service.ts`, `users/me/default-team` 라우트 |
+| 사진 반응·다운로드 | 사진 상세에서 팀원마다 반응 하나(❤️👍😂😮🥹)를 남기고, 같은 반응을 다시 누르면 지운다. 원본 저장 버튼은 `image?download=1`(첨부 파일 헤더)을 쓴다. 앨범의 "선택해서 저장"은 최대 50장의 원본을 브라우저에서 ZIP(무압축)으로 묶는다. Vercel 함수 응답 크기 제한 때문에 서버에서 ZIP을 만들지 않는다. | `AlbumView.tsx`, `lib/client/zip.ts`, `reactions.ts`, `photos/[photoId]/reactions` 라우트 |
+| 댓글 알림 | 다른 팀원이 내 사진에 댓글을 달면 알림함에 `COMMENT` 알림이 생기고 푸시가 켜져 있으면 다음 예약 실행 때 전송된다. 알림을 누르면 앨범에서 그 사진을 연다. 사진이 지워지면 알림도 함께 지워진다. | `comments.ts`, `notifications.ts`, `NotificationCenter.tsx`, `public/push-sw.js` |
+| 팀 저장 용량 | 팀 관리에서 사진 수·총 용량·팀원별 용량을, 관리자 화면에서 서비스 전체 용량과 팀별 용량(큰 순)을 본다. 원본 파일 크기(`photos.file_size`) 합계이며 축소본은 포함하지 않는다. 한도나 결제는 없다. | `TeamView.tsx`, `AdminView.tsx`, `usage.ts`, `admin.ts`, `teams/[teamId]/usage` 라우트 |
+| 추억 앨범 | "추억" 탭에서 사진·일정이 있는 연도를 탭으로 고른다. 한 해 요약(사진·지난 일정·여행·모임·기념일 수, 사진이 가장 많았던 달, 많이 올린 팀원), 달마다 대표 사진 한 장(날짜별 대표 사진 우선), 여행·모임·기념일 타임라인(연결 사진 수·표지 포함)을 보여준다. 달을 누르면 그달 사진을 최대 300장까지 본다. 이미 지난 일정과 반복 회차만 센다. | `YearbookView.tsx`, `yearbook.ts`, `teams/[teamId]/yearbook` 라우트 |
 | 공지·관리자 | 공지 작성·수정·삭제는 서비스 관리자 권한이 필요하다. 목록은 5건 단위, 제목은 120자 이내다. 본문의 5,000자 제한은 없으며 요청 한도는 1 MiB다. 관리자 화면에서 사용자 정지 상태, 로그인 차단 기록, 공지와 최근 관리 작업을 확인한다. 긴 목록은 더보기로 펼친다. | `AnnouncementsView.tsx`, `AdminView.tsx`, `announcements.ts`, `admin.ts`, `login-throttle.ts` |
 
 화면 파일은 `components/moadal/`, 표에 디렉터리 없이 표기한 서버 파일은 `lib/server/` 아래에 있다.
@@ -38,14 +44,14 @@
 
 | 도메인 | 테이블 | 교차검증 지점 |
 |---|---|---|
-| 사용자·세션 | users, sessions, login_attempts, signup_attempts | 계정 상태, 해시, 세션 만료, 차단 기준을 인증 서비스와 대조한다. |
+| 사용자·세션 | users, sessions, login_attempts, signup_attempts, recovery_codes | 계정 상태, 해시, 세션 만료, 차단 기준을 인증 서비스와 대조한다. |
 | 본인 확인·간편 로그인 | email_verification_tokens, verification_sessions, sms_challenges, pass_challenges, oauth_accounts, oauth_flows | 가입 수단별 세션, 토큰 사용·만료, 외부 제공자 식별자를 구분한다. |
 | 팀 | teams, team_members, team_join_requests | 팀 소유자·소속·초대 권한·참여 요청 상태가 일치하는지 확인한다. |
 | 일정·알림 | calendar_events, event_rsvps, notifications, push_subscriptions | 기간·시간대, 팀별 수신 범위, 수정 후 미래 알림 처리, 알림 중복을 확인한다. |
-| 사진·댓글 | photos, comments, storage_deletions | 날짜와 대표 여부, 원본·축소본 경로, 사진 소속 팀과 댓글 작성자를 확인한다. |
+| 사진·댓글 | photos, photo_reactions, comments, storage_deletions | 날짜와 대표 여부, 원본·축소본 경로, 사진 소속 팀과 댓글 작성자를 확인한다. |
 | 운영 | announcements, admin_actions | 공지 변경 및 사용자 관리 권한과 작업 기록을 확인한다. |
 
-`db/schema.ts`에 열·외래 키·인덱스가 있다. `drizzle-postgres/0000`부터 `0009`까지는 스키마 생성, 브라우저 역할 차단, 비공개 버킷, 서버 역할, 차단 기록, 날짜별 대표 사진, 사진-일정 연결, 반복 일정, 사진 파일 삭제 대기열, 참석 여부 순으로 이어진다. 서버 역할 생성 SQL은 NOLOGIN 역할을 만들므로 실제 접속 자격 발급은 별도 운영 절차다. SQL에는 운영 DB 덤프가 들어 있지 않다.
+`db/schema.ts`에 열·외래 키·인덱스가 있다. `drizzle-postgres/0000`부터 `0010`까지는 스키마 생성, 브라우저 역할 차단, 비공개 버킷, 서버 역할, 차단 기록, 날짜별 대표 사진, 사진-일정 연결, 반복 일정, 사진 파일 삭제 대기열, 참석 여부, 복구 코드·기본 팀·사진 반응·댓글 알림 순으로 이어진다. 서버 역할 생성 SQL은 NOLOGIN 역할을 만들므로 실제 접속 자격 발급은 별도 운영 절차다. SQL에는 운영 DB 덤프가 들어 있지 않다.
 
 ## 4. 권한·오류·자원 한도
 

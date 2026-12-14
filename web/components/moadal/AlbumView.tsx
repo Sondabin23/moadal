@@ -1,11 +1,27 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { Camera, Heart, ImagePlus, Pencil, Plus, Send, Trash2, UploadCloud, X } from "lucide-react";
-import { api, formatDate, json, initials } from "@/lib/client/api";
+import { Camera, CheckSquare, Download, Heart, ImagePlus, Pencil, Plus, Send, Trash2, UploadCloud, X } from "lucide-react";
+import { api, formatDate, json, initials, localDate } from "@/lib/client/api";
 import { isHeicCandidate, MAX_PHOTO_INPUT_MIB, PHOTO_ACCEPT, uploadPhotoFiles } from "@/lib/client/photo-upload";
-import type { Comment, Photo, Team, User } from "./types";
+import { createZip, saveBlob, type ZipEntry } from "@/lib/client/zip";
+import type { Comment, Photo, ReactionKind, ReactionSummary, Team, User } from "./types";
 import { Empty, Loading, Modal, Pill } from "./ui";
+
+const REACTIONS: { kind: ReactionKind; emoji: string; label: string }[] = [
+  { kind: "heart", emoji: "❤️", label: "좋아요" },
+  { kind: "like", emoji: "👍", label: "최고예요" },
+  { kind: "laugh", emoji: "😂", label: "웃겨요" },
+  { kind: "wow", emoji: "😮", label: "놀라워요" },
+  { kind: "touched", emoji: "🥹", label: "감동이에요" },
+];
+const MAX_ZIP_PHOTOS = 50;
+const EXTENSIONS: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+
+function photoFileName(photo: Photo): string {
+  const day = photo.calendarDate ?? localDate(photo.createdAt);
+  return `moadal-${day}-${photo.id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8)}.${EXTENSIONS[photo.fileType] ?? "jpg"}`;
+}
 
 type CommentPage = { comments: Comment[]; nextCursor: string | null; totalCount: number };
 type AlbumPage = { photos: Photo[]; nextCursor: string | null; total: number };
@@ -17,7 +33,12 @@ function mergeComments(existing: Comment[], incoming: Comment[]): Comment[] {
     Date.parse(a.createdAt) - Date.parse(b.createdAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
-export default function AlbumView({ team, user, notify }: { team: Team; user: User; notify: (message: string) => void }) {
+export default function AlbumView({ team, user, notify, focusPhotoId = null, onFocusHandled }: { team: Team; user: User; notify: (message: string) => void; focusPhotoId?: string | null; onFocusHandled?: () => void }) {
+  const [reactions, setReactions] = useState<ReactionSummary | null>(null);
+  const [reactionBusy, setReactionBusy] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const [zipProgress, setZipProgress] = useState<string | null>(null);
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [photoCursor, setPhotoCursor] = useState<string | null>(null);
   const [photoTotal, setPhotoTotal] = useState(0);
@@ -107,7 +128,11 @@ export default function AlbumView({ team, user, notify }: { team: Team; user: Us
     restoreScroll.current = null;
     setMoreLoading(false);
     setSelected(photo); setComments([]); setCommentCursor(null); setCommentTotal(0);
-    setDetailLoading(true); setCommentInput(""); setEditId(null);
+    setDetailLoading(true); setCommentInput(""); setEditId(null); setReactions(null);
+    // Reactions are secondary: a failure only hides the reaction bar.
+    api<ReactionSummary>(`/teams/${team.id}/photos/${photo.id}/reactions`)
+      .then(result => { if (activePhotoId.current === photo.id) setReactions(result); })
+      .catch(() => {});
     try {
       const [photoResult, commentResult] = await Promise.all([
         api<{ photo: Photo }>(`/teams/${team.id}/photos/${photo.id}`),
@@ -185,6 +210,58 @@ export default function AlbumView({ team, user, notify }: { team: Team; user: Us
     catch (cause) { notify(cause instanceof Error ? cause.message : "댓글을 삭제하지 못했습니다."); }
     finally { setBusy(false); }
   }
+  useEffect(() => {
+    if (!focusPhotoId) return;
+    // Clearing the request in the parent re-renders this view, so do it after opening.
+    api<{ photo: Photo }>(`/teams/${team.id}/photos/${encodeURIComponent(focusPhotoId)}`)
+      .then(result => { void openPhoto(result.photo); })
+      .catch(cause => notify(cause instanceof Error ? cause.message : "사진을 찾을 수 없습니다."))
+      .finally(() => onFocusHandled?.());
+    // Opening runs once per requested photo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusPhotoId, team.id]);
+  async function react(kind: ReactionKind) {
+    if (!selected || reactionBusy) return;
+    const photoId = selected.id;
+    setReactionBusy(true);
+    try {
+      const result = await api<ReactionSummary>(`/teams/${team.id}/photos/${photoId}/reactions`, json("PUT", { kind: reactions?.mine === kind ? null : kind }));
+      if (activePhotoId.current === photoId) setReactions(result);
+    } catch (cause) { notify(cause instanceof Error ? cause.message : "반응을 남기지 못했습니다."); }
+    finally { setReactionBusy(false); }
+  }
+  function togglePick(photo: Photo) {
+    setPicked(current => {
+      const next = new Set(current);
+      if (next.has(photo.id)) next.delete(photo.id);
+      else if (next.size >= MAX_ZIP_PHOTOS) { notify(`한 번에 ${MAX_ZIP_PHOTOS}장까지 내려받을 수 있어요.`); return current; }
+      else next.add(photo.id);
+      return next;
+    });
+  }
+  function stopSelecting() { setSelecting(false); setPicked(new Set()); }
+  async function downloadPicked() {
+    const chosen = photos.filter(photo => picked.has(photo.id));
+    if (!chosen.length || zipProgress) return;
+    try {
+      const entries: ZipEntry[] = [];
+      const names = new Set<string>();
+      for (const [index, photo] of chosen.entries()) {
+        setZipProgress(`${index + 1}/${chosen.length}`);
+        const response = await fetch(photo.imageUrl, { credentials: "same-origin", cache: "no-store" });
+        if (!response.ok) throw new Error("사진 원본을 내려받지 못했습니다. 다시 시도해주세요.");
+        let name = photoFileName(photo);
+        for (let copy = 2; names.has(name); copy++) name = photoFileName(photo).replace(/\.(\w+)$/, `-${copy}.$1`);
+        names.add(name);
+        entries.push({ name, bytes: new Uint8Array(await response.arrayBuffer()), date: new Date(photo.createdAt) });
+      }
+      saveBlob(createZip(entries), `moadal-${localDate(new Date().toISOString())}-${chosen.length}장.zip`);
+      notify(`사진 ${chosen.length}장을 묶어 내려받았어요.`);
+      stopSelecting();
+    } catch (cause) {
+      notify(cause instanceof Error ? cause.message : "사진을 내려받지 못했습니다.");
+    } finally { setZipProgress(null); }
+  }
   async function deletePhoto() {
     if (!selected || !window.confirm(selected.userId === user.id ? "사진과 연결된 댓글을 모두 삭제할까요?" : `방장 권한으로 ${selected.uploaderNickname}님의 사진과 댓글을 모두 삭제할까요?`)) return;
     setBusy(true);
@@ -196,7 +273,9 @@ export default function AlbumView({ team, user, notify }: { team: Team; user: Us
   return <div className="page-content"><div className="page-heading"><div><span className="eyebrow">TEAM ALBUM</span><h1>공유 앨범</h1><p>{team.name}의 소중한 순간을 함께 모아보세요.</p></div><button className="primary-button" onClick={() => inputRef.current?.click()}><ImagePlus size={18} /> 사진 올리기</button></div>
     <input ref={inputRef} className="sr-only" type="file" accept={PHOTO_ACCEPT} multiple onChange={chooseFiles} />
     {files.length > 0 && <section className="upload-panel"><div><span className="upload-symbol"><UploadCloud size={25} /></span><div><strong>{files.length}장의 사진이 선택됐어요</strong><p>{files.map(file => file.name).slice(0, 3).join(", ")}{files.length > 3 ? ` 외 ${files.length - 3}장` : ""}</p>{files.some(isHeicCandidate) && <p>HEIC·HEIF 사진은 호환 형식으로 변환해 올립니다.</p>}</div></div><div className="upload-actions"><button className="icon-button" aria-label="선택 취소" onClick={() => { setFiles([]); if (inputRef.current) inputRef.current.value = ""; }}><X size={18} /></button><button className="primary-button" disabled={uploading} onClick={upload}>{uploading ? "변환 및 업로드 중..." : "업로드"}<UploadCloud size={17} /></button></div>{uploadError && <p className="form-error" role="alert">{uploadError} <button className="text-link" onClick={upload}>다시 시도</button></p>}</section>}
-    <section className="surface-card album-surface"><div className="section-head"><div><span className="eyebrow">OUR MOMENTS</span><h2>함께한 사진</h2></div><Pill>{Math.max(photoTotal, photos.length)}장</Pill></div>{loading ? <Loading /> : photos.length ? <div className="photo-grid">{photos.map(photo => <button key={photo.id} className="photo-tile" onClick={() => openPhoto(photo)}><img src={photo.thumbnailUrl} alt={`${photo.uploaderNickname}님이 올린 팀 사진`} loading="lazy" /><div className="photo-overlay"><span><span className="small-avatar">{initials(photo.uploaderNickname)}</span>{photo.uploaderNickname}</span></div></button>)}{photoCursor && <div ref={sentinelRef} className="album-more"><button type="button" className="secondary-button" disabled={pageLoading} onClick={() => void loadMorePhotos()}>{pageLoading ? "불러오는 중..." : "사진 더 보기"}</button></div>}</div> : <Empty icon={<Camera size={29} />} title="아직 공유한 사진이 없어요" text="첫 사진을 올려 우리 팀의 앨범을 시작해보세요." action={<button className="secondary-button" onClick={() => inputRef.current?.click()}><Plus size={16} /> 사진 올리기</button>} />}</section>
+    <section className="surface-card album-surface"><div className="section-head"><div><span className="eyebrow">OUR MOMENTS</span><h2>함께한 사진</h2></div><div className="album-head-actions"><Pill>{Math.max(photoTotal, photos.length)}장</Pill>{photos.length > 0 && !selecting && <button type="button" className="secondary-button small" onClick={() => setSelecting(true)}><CheckSquare size={15} /> 선택해서 저장</button>}</div></div>
+      {selecting && <div className="album-select-bar" role="status"><span>{picked.size ? `${picked.size}장 선택됨` : `저장할 사진을 눌러 선택하세요 (최대 ${MAX_ZIP_PHOTOS}장)`}</span><div><button type="button" className="secondary-button small" disabled={Boolean(zipProgress)} onClick={stopSelecting}>취소</button><button type="button" className="primary-button small" disabled={!picked.size || Boolean(zipProgress)} onClick={() => void downloadPicked()}><Download size={15} />{zipProgress ? `준비 중 ${zipProgress}` : "ZIP으로 저장"}</button></div></div>}
+      {loading ? <Loading /> : photos.length ? <div className="photo-grid">{photos.map(photo => <button key={photo.id} className={`photo-tile${selecting && picked.has(photo.id) ? " picked" : ""}`} aria-pressed={selecting ? picked.has(photo.id) : undefined} onClick={() => selecting ? togglePick(photo) : openPhoto(photo)}><img src={photo.thumbnailUrl} alt={`${photo.uploaderNickname}님이 올린 팀 사진`} loading="lazy" />{selecting && <span className="photo-pick-mark" aria-hidden="true">{picked.has(photo.id) ? "✓" : ""}</span>}<div className="photo-overlay"><span><span className="small-avatar">{initials(photo.uploaderNickname)}</span>{photo.uploaderNickname}</span></div></button>)}{photoCursor && <div ref={sentinelRef} className="album-more"><button type="button" className="secondary-button" disabled={pageLoading} onClick={() => void loadMorePhotos()}>{pageLoading ? "불러오는 중..." : "사진 더 보기"}</button></div>}</div> : <Empty icon={<Camera size={29} />} title="아직 공유한 사진이 없어요" text="첫 사진을 올려 우리 팀의 앨범을 시작해보세요." action={<button className="secondary-button" onClick={() => inputRef.current?.click()}><Plus size={16} /> 사진 올리기</button>} />}</section>
     {selected && <Modal title="사진 상세" onClose={() => { activePhotoId.current = null; setSelected(null); }} wide className="album-detail-modal">
       <div className="photo-detail-grid">
         <div className="photo-detail-image">
@@ -209,8 +288,14 @@ export default function AlbumView({ team, user, notify }: { team: Team; user: Us
               <strong>{selected.uploaderNickname}</strong>
               <small>{formatDate(selected.createdAt, { year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })}</small>
             </div>
+            <a className="icon-button" href={`${selected.imageUrl}?download=1`} download={photoFileName(selected)} aria-label="원본 사진 저장" title="원본 사진 저장"><Download size={17} /></a>
             {(selected.userId === user.id || team.role === "OWNER") && <button className="icon-button danger-icon" aria-label="사진 삭제" title="사진 삭제" disabled={busy} onClick={deletePhoto}><Trash2 size={17} /></button>}
           </div>
+          {reactions && <div className="photo-reactions" role="group" aria-label="사진 반응">
+            {REACTIONS.map(item => <button key={item.kind} type="button" className={`reaction-button${reactions.mine === item.kind ? " mine" : ""}`} aria-pressed={reactions.mine === item.kind} disabled={reactionBusy} onClick={() => void react(item.kind)} title={reactions.people.filter(person => person.kind === item.kind).map(person => person.nickname).join(", ") || item.label}>
+              <span aria-hidden="true">{item.emoji}</span><span className="sr-only">{item.label}</span>{reactions.counts[item.kind] > 0 && <small>{reactions.counts[item.kind]}</small>}
+            </button>)}
+          </div>}
           <div className="comment-title"><h3>댓글</h3><span aria-live="polite">{commentTotal}</span></div>
           <div ref={listRef} className="comments-list">
             {commentCursor && <button type="button" className="comment-load-more" disabled={moreLoading} onClick={loadOlderComments}>

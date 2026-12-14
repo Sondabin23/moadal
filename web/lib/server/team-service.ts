@@ -47,6 +47,7 @@ export function publicTeam(team: Team, membership: Membership, memberCount?: num
     inviteCode: canInvite && team.inviteCodeActive ? team.inviteCode : null,
     canInvite,
     teamNickname: membership.teamNickname,
+    isDefault: membership.isDefault,
     ownerId: team.ownerId,
     role: membership.role,
     createdAt: new Date(team.createdAt).toISOString(),
@@ -88,6 +89,7 @@ export async function createTeam(user: User, name: string) {
       role: "OWNER",
       canInvite: true,
       teamNickname: null,
+      isDefault: false,
       joinedAt: now,
     };
     try {
@@ -150,6 +152,27 @@ export async function getMembers(teamId: string) {
     canInvite: membership.role === "OWNER" || membership.canInvite,
     joinedAt: new Date(membership.joinedAt).toISOString(),
   }));
+}
+
+/**
+ * Marks one team as the one opened first after login, or clears the choice with null.
+ * The flag lives on the membership, so leaving the team also drops it.
+ */
+export async function setDefaultTeam(user: User, input: unknown): Promise<string | null> {
+  const parsed = z.object({ teamId: z.union([z.string().min(1).max(80), z.null()]) }).strict().safeParse(input);
+  if (!parsed.success) throw new HttpError(400, "기본 팀을 확인해주세요.");
+  const teamId = parsed.data.teamId;
+  if (teamId && !(await findMembership(teamId, user.id))) throw new HttpError(403, "참여 중인 팀만 기본 팀으로 지정할 수 있습니다.");
+  await getDb().transaction(async (tx) => {
+    await tx.update(teamMembers).set({ isDefault: false })
+      .where(and(eq(teamMembers.userId, user.id), eq(teamMembers.isDefault, true)));
+    if (!teamId) return;
+    const [updated] = await tx.update(teamMembers).set({ isDefault: true })
+      .where(and(eq(teamMembers.userId, user.id), eq(teamMembers.teamId, teamId)))
+      .returning({ id: teamMembers.id });
+    if (!updated) throw new HttpError(403, "참여 중인 팀만 기본 팀으로 지정할 수 있습니다.");
+  });
+  return teamId;
 }
 
 /** Each member can choose a display name that applies only inside this team. */

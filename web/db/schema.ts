@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, index, integer, pgSchema, primaryKey, text, uniqueIndex } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, index, integer, pgSchema, primaryKey, text, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 export const moadalPrivate = pgSchema("moadal_private");
 
@@ -16,6 +16,8 @@ export const users = moadalPrivate.table("users", {
   phoneVerifiedAt: bigint("phone_verified_at", { mode: "number" }),
   identityVerifiedAt: bigint("identity_verified_at", { mode: "number" }),
   suspendedAt: bigint("suspended_at", { mode: "number" }),
+  // Set after an administrator issues a temporary password.
+  passwordChangeRequired: boolean("password_change_required").notNull().default(false),
   createdAt: bigint("created_at", { mode: "number" }).notNull(),
 }, (table) => [
   uniqueIndex("users_email_uq").on(table.email),
@@ -154,10 +156,13 @@ export const teamMembers = moadalPrivate.table("team_members", {
   canInvite: boolean("can_invite").notNull().default(false),
   // A team-specific display name; null uses the account's current nickname.
   teamNickname: text("team_nickname"),
+  // The team opened first after login; leaving the team removes it with the row.
+  isDefault: boolean("is_default").notNull().default(false),
   joinedAt: bigint("joined_at", { mode: "number" }).notNull(),
 }, (table) => [
   uniqueIndex("team_members_team_user_uq").on(table.teamId, table.userId),
   index("team_members_user_idx").on(table.userId),
+  uniqueIndex("team_members_user_default_uq").on(table.userId).where(sql`${table.isDefault}`),
 ]);
 
 export const teamJoinRequests = moadalPrivate.table("team_join_requests", {
@@ -203,10 +208,12 @@ export const calendarEvents = moadalPrivate.table("calendar_events", {
 /** Delivered reminders remain visible in the member's notification center. */
 export const notifications = moadalPrivate.table("notifications", {
   id: text("id").primaryKey(),
-  eventId: text("event_id").notNull().references(() => calendarEvents.id, { onDelete: "cascade" }),
+  // Reminders point at an event; comment notifications point at a photo.
+  eventId: text("event_id").references(() => calendarEvents.id, { onDelete: "cascade" }),
+  photoId: text("photo_id").references((): AnyPgColumn => photos.id, { onDelete: "cascade" }),
   teamId: text("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  kind: text("kind").$type<"START" | "END">().notNull(),
+  kind: text("kind").$type<"START" | "END" | "COMMENT">().notNull(),
   title: text("title").notNull(),
   body: text("body").notNull(),
   dueAt: bigint("due_at", { mode: "number" }).notNull(),
@@ -295,4 +302,33 @@ export const eventRsvps = moadalPrivate.table("event_rsvps", {
   primaryKey({ columns: [table.eventId, table.occurrenceAt, table.userId] }),
   index("event_rsvps_team_user_idx").on(table.teamId, table.userId),
   check("event_rsvps_status_ck", sql`${table.status} in ('yes', 'no', 'maybe')`),
+]);
+
+/** One-time account recovery codes; only "<user id>:<code>" digests are stored. */
+export const recoveryCodes = moadalPrivate.table("recovery_codes", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  codeHash: text("code_hash").notNull(),
+  usedAt: bigint("used_at", { mode: "number" }),
+  createdAt: bigint("created_at", { mode: "number" }).notNull(),
+}, (table) => [
+  uniqueIndex("recovery_codes_hash_uq").on(table.codeHash),
+  index("recovery_codes_user_idx").on(table.userId),
+]);
+
+export const REACTION_KINDS = ["heart", "like", "laugh", "wow", "touched"] as const;
+export type ReactionKind = (typeof REACTION_KINDS)[number];
+
+/** One reaction per member per photo. */
+export const photoReactions = moadalPrivate.table("photo_reactions", {
+  photoId: text("photo_id").notNull().references(() => photos.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  teamId: text("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
+  kind: text("kind").$type<ReactionKind>().notNull(),
+  createdAt: bigint("created_at", { mode: "number" }).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.photoId, table.userId] }),
+  index("photo_reactions_team_idx").on(table.teamId),
+  index("photo_reactions_user_idx").on(table.userId),
+  check("photo_reactions_kind_ck", sql`${table.kind} in ('heart', 'like', 'laugh', 'wow', 'touched')`),
 ]);

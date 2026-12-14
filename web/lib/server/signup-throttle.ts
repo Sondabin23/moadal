@@ -58,6 +58,13 @@ export async function consumeAccountDeletionAttempt(request: Request, userId: st
   await consume(await opaqueKey(`account-deletion:account:${userId}`), 5);
 }
 
+/** Recovery codes carry 60 bits, but guesses are still capped per IP and per account ID. */
+export async function consumeRecoveryAttempt(request: Request, accountIdentifier: string): Promise<void> {
+  const ip = clientIp(request);
+  await consume(await opaqueKey(`recovery:ip:${ip}`), 20);
+  await consume(await opaqueKey(`recovery:account:${accountIdentifier.toLowerCase()}`), 5);
+}
+
 /** Bound authenticated invite lookups and join requests by both IP and account. */
 export async function consumeTeamInviteAttempt(request: Request, userId: string): Promise<void> {
   const ip = clientIp(request);

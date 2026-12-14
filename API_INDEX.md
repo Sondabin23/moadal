@@ -1,6 +1,6 @@
 # 모아달 웹 HTTP API
 
-총 56개 경로. 대괄호는 URL 경로 매개변수다. 요청·응답 타입과 권한 검사는 링크의 구현에서 확인할 수 있다.
+총 66개 경로. 대괄호는 URL 경로 매개변수다. 요청·응답 타입과 권한 검사는 링크의 구현에서 확인할 수 있다.
 
 | 메서드 | 경로 | 구현 파일 |
 |---|---|---|
@@ -10,6 +10,7 @@
 | GET | `/api/v1/admin/login-lockouts` | [route.ts](web/app/api/v1/admin/login-lockouts/route.ts) |
 | GET | `/api/v1/admin/overview` | [route.ts](web/app/api/v1/admin/overview/route.ts) |
 | POST | `/api/v1/admin/users/[userId]/status` | [route.ts](web/app/api/v1/admin/users/%5BuserId%5D/status/route.ts) |
+| POST | `/api/v1/admin/users/[userId]/temporary-password` | [route.ts](web/app/api/v1/admin/users/%5BuserId%5D/temporary-password/route.ts) |
 | GET, POST | `/api/v1/announcements` | [route.ts](web/app/api/v1/announcements/route.ts) |
 | PATCH, DELETE | `/api/v1/announcements/[announcementId]` | [route.ts](web/app/api/v1/announcements/%5BannouncementId%5D/route.ts) |
 | POST | `/api/v1/auth/activity` | [route.ts](web/app/api/v1/auth/activity/route.ts) |
@@ -23,6 +24,7 @@
 | GET | `/api/v1/auth/oauth/kakao/callback` | [route.ts](web/app/api/v1/auth/oauth/kakao/callback/route.ts) |
 | GET | `/api/v1/auth/oauth/kakao/start` | [route.ts](web/app/api/v1/auth/oauth/kakao/start/route.ts) |
 | GET | `/api/v1/auth/oauth/options` | [route.ts](web/app/api/v1/auth/oauth/options/route.ts) |
+| POST | `/api/v1/auth/recover` | [route.ts](web/app/api/v1/auth/recover/route.ts) |
 | POST | `/api/v1/auth/request-sms` | [route.ts](web/app/api/v1/auth/request-sms/route.ts) |
 | POST | `/api/v1/auth/resend-verification` | [route.ts](web/app/api/v1/auth/resend-verification/route.ts) |
 | POST | `/api/v1/auth/resume-verification` | [route.ts](web/app/api/v1/auth/resume-verification/route.ts) |
@@ -58,8 +60,13 @@
 | PUT | `/api/v1/teams/[teamId]/photos/[photoId]/event` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/photos/%5BphotoId%5D/event/route.ts) |
 | GET, POST | `/api/v1/teams/[teamId]/photos/[photoId]/comments` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/photos/%5BphotoId%5D/comments/route.ts) |
 | GET | `/api/v1/teams/[teamId]/photos/[photoId]/image` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/photos/%5BphotoId%5D/image/route.ts) |
+| GET, PUT | `/api/v1/teams/[teamId]/photos/[photoId]/reactions` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/photos/%5BphotoId%5D/reactions/route.ts) |
+| GET | `/api/v1/teams/[teamId]/usage` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/usage/route.ts) |
+| GET | `/api/v1/teams/[teamId]/yearbook` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/yearbook/route.ts) |
 | GET | `/api/v1/teams/invite-preview` | [route.ts](web/app/api/v1/teams/invite-preview/route.ts) |
 | POST | `/api/v1/teams/join` | [route.ts](web/app/api/v1/teams/join/route.ts) |
 | GET | `/api/v1/teams/join-requests/mine` | [route.ts](web/app/api/v1/teams/join-requests/mine/route.ts) |
 | GET, PATCH, DELETE | `/api/v1/users/me` | [route.ts](web/app/api/v1/users/me/route.ts) |
+| PUT | `/api/v1/users/me/default-team` | [route.ts](web/app/api/v1/users/me/default-team/route.ts) |
 | POST | `/api/v1/users/me/password` | [route.ts](web/app/api/v1/users/me/password/route.ts) |
+| GET, POST | `/api/v1/users/me/recovery-codes` | [route.ts](web/app/api/v1/users/me/recovery-codes/route.ts) |

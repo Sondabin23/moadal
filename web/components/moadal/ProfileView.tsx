@@ -1,12 +1,13 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { ArrowRight, Check, Crown, LockKeyhole, LogOut, Mail, Pencil, ShieldCheck, Trash2, UserRound, UsersRound } from "lucide-react";
+import { ArrowRight, Check, Crown, LockKeyhole, LogOut, Mail, Pencil, ShieldCheck, Star, Trash2, UserRound, UsersRound } from "lucide-react";
 import { api, initials, json } from "@/lib/client/api";
 import type { Team, User } from "./types";
 import { Modal, Pill } from "./ui";
+import RecoveryCodesCard from "./RecoveryCodesCard";
 
-export default function ProfileView({ user, teams, onUser, onTeamUpdated, onPasswordChanged, onAccountDeleted, logout, chooseTeam, notify }: { user: User; teams: Team[]; onUser: (user: User) => void; onTeamUpdated: (team: Team) => void; onPasswordChanged: () => void; onAccountDeleted: () => void; logout: () => void; chooseTeam: (id: string) => void; notify: (message: string) => void }) {
+export default function ProfileView({ user, teams, onUser, onTeamUpdated, onPasswordChanged, onAccountDeleted, onDefaultTeam, logout, chooseTeam, notify }: { user: User; teams: Team[]; onUser: (user: User) => void; onTeamUpdated: (team: Team) => void; onPasswordChanged: () => void; onAccountDeleted: () => void; onDefaultTeam: (teamId: string | null) => Promise<void>; logout: () => void; chooseTeam: (id: string) => void; notify: (message: string) => void }) {
   const [nickname, setNickname] = useState(user.nickname);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -25,7 +26,14 @@ export default function ProfileView({ user, teams, onUser, onTeamUpdated, onPass
   const [deletionPassword, setDeletionPassword] = useState("");
   const [deletionBusy, setDeletionBusy] = useState(false);
   const [deletionError, setDeletionError] = useState("");
+  const [defaultBusy, setDefaultBusy] = useState(false);
   const ownedTeams = teams.filter(team => team.role === "OWNER");
+  async function toggleDefault(team: Team) {
+    if (defaultBusy) return;
+    setDefaultBusy(true);
+    try { await onDefaultTeam(team.isDefault ? null : team.id); }
+    finally { setDefaultBusy(false); }
+  }
   async function save(event: FormEvent) {
     event.preventDefault(); setError(""); setBusy(true);
     try { const result = await api<{ user: User }>("/users/me", json("PATCH", { nickname: nickname.trim() })); onUser(result.user); setEditing(false); notify("닉네임을 변경했습니다."); }
@@ -119,10 +127,11 @@ export default function ProfileView({ user, teams, onUser, onTeamUpdated, onPass
   return <div className="page-content"><div className="page-heading"><div><span className="eyebrow">MY PAGE</span><h1>마이페이지</h1><p>내 정보와 함께하고 있는 팀을 확인하세요.</p></div></div>
     <div className="profile-hero"><div className="profile-avatar">{initials(user.nickname)}</div><div><span className="eyebrow">MY PROFILE</span><h2>{user.nickname}</h2><p>{user.isAdmin ? "모아달 관리자 계정" : "모아달 멤버"}</p></div><Pill>{teams.length}개 팀 참여 중</Pill></div>
     <div className="profile-grid"><section className="surface-card"><div className="section-head"><div><span className="eyebrow">ACCOUNT</span><h2>기본 정보</h2></div></div><div className="info-row"><span className="info-icon">{user.email ? <Mail size={18} /> : <UserRound size={18} />}</span><div><small>{user.email ? "이메일" : user.username ? "로그인 아이디" : "가입 방법"}</small><strong>{user.email || user.username || "간편가입 계정"}</strong></div></div><div className="info-row"><span className="info-icon"><UserRound size={18} /></span><div><small>닉네임</small><strong>{user.nickname}</strong></div><button className="text-link" onClick={() => setEditing(!editing)}><Pencil size={15} /> 변경</button></div>{editing && <form className="nickname-form" onSubmit={save}><label className="field-label">새 닉네임<input required maxLength={30} value={nickname} onChange={e => setNickname(e.target.value)} /></label>{error && <p className="form-error" role="alert">{error}</p>}<div><button className="secondary-button" type="button" onClick={() => { setEditing(false); setNickname(user.nickname); }}>취소</button><button className="primary-button" disabled={busy}><Check size={16} /> 저장</button></div></form>}</section>
-      <section className="surface-card"><div className="section-head"><div><span className="eyebrow">MY TEAMS</span><h2>참여 중인 팀</h2></div><Pill>{teams.length}개</Pill></div>{teams.length ? <div className="profile-team-list">{teams.map(team => <div className="profile-team-item" key={team.id}>
-        <div className="profile-team-row"><button type="button" className="profile-team-open" onClick={() => chooseTeam(team.id)}><span className="team-menu-avatar">{initials(team.name)}</span><span><strong>{team.name}</strong><small>{team.role === "OWNER" ? <Crown size={13} /> : <ShieldCheck size={13} />}{team.role} · {team.teamNickname ?? user.nickname}</small></span><ArrowRight size={17} /></button><button type="button" className="text-link team-nickname-edit" onClick={() => editTeamNickname(team)} aria-label={`${team.name} 팀 닉네임 변경`}><Pencil size={14} /> 닉네임</button></div>
+      <section className="surface-card"><div className="section-head"><div><span className="eyebrow">MY TEAMS</span><h2>참여 중인 팀</h2></div><Pill>{teams.length}개</Pill></div>{teams.length > 0 && <p className="default-team-hint"><Star size={13} /> 별을 누르면 로그인했을 때 그 팀이 먼저 열려요.</p>}{teams.length ? <div className="profile-team-list">{teams.map(team => <div className="profile-team-item" key={team.id}>
+        <div className="profile-team-row"><button type="button" className="profile-team-open" onClick={() => chooseTeam(team.id)}><span className="team-menu-avatar">{initials(team.name)}</span><span><strong>{team.name}</strong><small>{team.role === "OWNER" ? <Crown size={13} /> : <ShieldCheck size={13} />}{team.role} · {team.teamNickname ?? user.nickname}</small></span><ArrowRight size={17} /></button><button type="button" className={`icon-button default-team-star${team.isDefault ? " active" : ""}`} disabled={defaultBusy} onClick={() => void toggleDefault(team)} aria-pressed={Boolean(team.isDefault)} aria-label={team.isDefault ? `${team.name} 기본 팀 해제` : `${team.name}을 기본 팀으로 지정`} title={team.isDefault ? "기본 팀 해제" : "로그인하면 이 팀부터 열기"}><Star size={16} fill={team.isDefault ? "currentColor" : "none"} /></button><button type="button" className="text-link team-nickname-edit" onClick={() => editTeamNickname(team)} aria-label={`${team.name} 팀 닉네임 변경`}><Pencil size={14} /> 닉네임</button></div>
         {editingTeamId === team.id && <form className="nickname-form team-nickname-form" onSubmit={event => saveTeamNickname(event, team)}><label className="field-label">{team.name}에서 사용할 닉네임<input required maxLength={30} value={teamNickname} onChange={event => setTeamNickname(event.target.value)} placeholder={user.nickname} /></label><p>이 팀의 팀원 목록, 일정, 사진, 댓글에 표시됩니다.</p>{teamNicknameError && <p className="form-error" role="alert">{teamNicknameError}</p>}<div><button type="button" className="secondary-button" onClick={() => setEditingTeamId(null)}>취소</button>{team.teamNickname && <button type="button" className="secondary-button" disabled={teamNicknameBusy} onClick={() => updateTeamNickname(team, null)}>기본 닉네임 사용</button>}<button className="primary-button" disabled={teamNicknameBusy}><Check size={16} />{teamNicknameBusy ? "저장 중..." : "저장"}</button></div></form>}
       </div>)}</div> : <div className="profile-empty"><UsersRound size={24} /><p>아직 참여한 팀이 없습니다.</p></div>}</section></div>
+    {user.passwordChangeRequired && <p className="profile-deletion-warning password-change-required" role="alert">관리자가 발급한 임시 비밀번호로 로그인했어요. 아래에서 새 비밀번호로 바꿔주세요.</p>}
     <section className="surface-card profile-password-card">
       <div className="section-head"><div><span className="eyebrow">SECURITY</span><h2>비밀번호 변경</h2></div><span className="info-icon"><LockKeyhole size={18} /></span></div>
       {user.hasPassword ? <>
@@ -137,6 +146,7 @@ export default function ProfileView({ user, teams, onUser, onTeamUpdated, onPass
         </form>
       </> : <p className="profile-password-description">간편가입 계정은 연결한 서비스에서 비밀번호를 관리합니다.</p>}
     </section>
+    <RecoveryCodesCard user={user} notify={notify} />
     <section className="surface-card profile-deletion-card">
       <div className="section-head"><div><span className="eyebrow">ACCOUNT</span><h2>회원탈퇴</h2></div><span className="profile-deletion-icon"><Trash2 size={18} /></span></div>
       <p>탈퇴하면 계정과 로그인 정보가 삭제되고 모든 기기에서 로그아웃됩니다. 내가 작성한 일정·사진·댓글도 팀에서 삭제됩니다. 내가 올린 사진에 다른 팀원이 남긴 댓글도 함께 삭제됩니다. 삭제한 내용은 복구할 수 없습니다.</p>

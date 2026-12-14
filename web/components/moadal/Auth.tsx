@@ -5,6 +5,7 @@ import { ArrowRight, CalendarDays, Camera, Check, Eye, EyeOff, LockKeyhole, Mail
 import { ApiError, api, json } from "@/lib/client/api";
 import type { User } from "./types";
 import { Modal } from "./ui";
+import PasswordReset from "./PasswordReset";
 
 type VerificationMethod = "email" | "sms" | "pass";
 type SignupMethod = "password" | VerificationMethod;
@@ -65,6 +66,7 @@ export default function Auth({ onAuthenticated, initialSuccess = "" }: { onAuthe
   const [success, setSuccess] = useState(initialSuccess);
   const [lockoutUntil, setLockoutUntil] = useState<number | null>(null);
   const [lockoutOpen, setLockoutOpen] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
   const [clockNow, setClockNow] = useState(() => Date.now());
   const verificationStarted = useRef(false);
 
@@ -356,6 +358,7 @@ export default function Auth({ onAuthenticated, initialSuccess = "" }: { onAuthe
           <button className="primary-button wide-button" type="submit" disabled={busy || verifying || (mode === "login" && remainingLockoutSeconds > 0) || (mode === "signup" && !methodAvailable(verificationMethod))}>{busy ? "처리 중..." : mode === "login" ? "로그인" : verificationMethod === "password" ? "아이디로 가입하기" : verificationMethod === "email" ? "인증 메일 받고 가입하기" : verificationMethod === "sms" ? "문자 인증하고 가입하기" : "PASS로 인증하고 가입하기"}<ArrowRight size={18} /></button>
           {mode === "login" && remainingLockoutSeconds > 0 && !lockoutOpen && <p className="field-hint" role="status">로그인이 잠시 제한되었어요. 약 {Math.ceil(remainingLockoutSeconds / 60)}분 후 다시 시도해주세요.</p>}
           {mode === "login" && (!loginId || loginId.includes("@")) && <button type="button" className="text-link resend-login-link" onClick={resendVerification} disabled={resending}>{resending ? "전송 중..." : "인증 메일을 못 받으셨나요?"}</button>}
+          {mode === "login" && <button type="button" className="text-link forgot-password-link" onClick={() => { setError(""); setSuccess(""); setResetOpen(true); }}>비밀번호를 잊으셨나요?</button>}
         </form>
         {(oauthOptions?.google || oauthOptions?.kakao) && <div className="oauth-section">
           <div className="oauth-divider"><span>또는 간편가입 · 로그인</span></div>
@@ -371,6 +374,7 @@ export default function Auth({ onAuthenticated, initialSuccess = "" }: { onAuthe
       </>}
       <div className="auth-bottom"><Check size={16} /> 우리 팀만의 안전한 공유 공간</div>
       </div></section>
+    {resetOpen && <PasswordReset initialId={loginId} onClose={() => setResetOpen(false)} onDone={message => { setResetOpen(false); setPassword(""); setLockoutUntil(null); setSuccess(message); }} />}
     {lockoutOpen && remainingLockoutSeconds > 0 && <Modal title="로그인이 잠시 제한되었어요" onClose={() => setLockoutOpen(false)}>
       <div className="modal-form">
         <p>로그인 시도가 많아 안전을 위해 잠시 기다려 주세요.</p>

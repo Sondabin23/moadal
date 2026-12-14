@@ -120,6 +120,7 @@ export async function decideJoinRequest(owner: User, teamId: string, rawRequestI
         role: sql<"MEMBER">`'MEMBER'`.as("role"),
         canInvite: sql<boolean>`FALSE`.as("can_invite"),
         teamNickname: sql<null>`NULL`.as("team_nickname"),
+        isDefault: sql<boolean>`FALSE`.as("is_default"),
         joinedAt: sql<number>`${now}`.as("joined_at"),
       }).from(teamJoinRequests)
         .innerJoin(teams, eq(teams.id, teamJoinRequests.teamId))

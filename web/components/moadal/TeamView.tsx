@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Clock3, Copy, Crown, DoorOpen, Hash, RefreshCw, Share2, ShieldCheck, Trash2, UsersRound, X } from "lucide-react";
-import { api, initials, json } from "@/lib/client/api";
-import type { Member, OwnerJoinRequest, Team, User } from "./types";
+import { Check, Clock3, Copy, Crown, DoorOpen, HardDrive, Hash, RefreshCw, Share2, ShieldCheck, Star, Trash2, UsersRound, X } from "lucide-react";
+import { api, formatBytes, initials, json } from "@/lib/client/api";
+import type { Member, OwnerJoinRequest, Team, TeamUsage, User } from "./types";
 import { Empty, Loading, Pill } from "./ui";
 
 type Props = {
@@ -12,10 +12,13 @@ type Props = {
   onRemoved: () => Promise<void>;
   onUpdated: (team: Team) => void;
   onInvite: () => void;
+  onDefaultTeam: (teamId: string | null) => Promise<void>;
   notify: (message: string) => void;
 };
 
-export default function TeamView({ team, user, onRemoved, onUpdated, onInvite, notify }: Props) {
+export default function TeamView({ team, user, onRemoved, onUpdated, onInvite, onDefaultTeam, notify }: Props) {
+  const [usage, setUsage] = useState<TeamUsage | null>(null);
+  const [defaultBusy, setDefaultBusy] = useState(false);
   const [members, setMembers] = useState<Member[]>([]);
   const [requests, setRequests] = useState<OwnerJoinRequest[]>([]);
   const [freshTeam, setFreshTeam] = useState<Team | null>(null);
@@ -36,6 +39,9 @@ export default function TeamView({ team, user, onRemoved, onUpdated, onInvite, n
     api<{ team: Team }>(`/teams/${team.id}`)
       .then(result => { if (live) { setFreshTeam(result.team); onUpdated(result.team); } })
       .catch(cause => notify(cause instanceof Error ? cause.message : "초대 설정을 불러오지 못했습니다."));
+    api<TeamUsage>(`/teams/${team.id}/usage`)
+      .then(result => { if (live) setUsage(result); })
+      .catch(() => { if (live) setUsage(null); });
     if (team.role === "OWNER") {
       api<{ requests: OwnerJoinRequest[] }>(`/teams/${team.id}/join-requests`)
         .then(result => { if (live) { setRequests(result.requests); setRequestError(""); } })
@@ -142,7 +148,7 @@ export default function TeamView({ team, user, onRemoved, onUpdated, onInvite, n
 
   return <div className="page-content">
     <div className="page-heading"><div><span className="eyebrow">TEAM SETTINGS</span><h1>팀 관리</h1><p>팀원, 가입 요청과 초대 권한을 관리하세요.</p></div><Pill>{team.role === "OWNER" ? "내가 만든 팀" : "참여 중인 팀"}</Pill></div>
-    <div className="team-info-card"><div className="team-large-avatar">{initials(team.name)}</div><div><span className="eyebrow">CURRENT TEAM</span><h2>{team.name}</h2><p><UsersRound size={16} /> 함께하는 팀원 {members.length}명</p></div><span className="team-role">{team.role === "OWNER" ? <Crown size={15} /> : <ShieldCheck size={15} />}{team.role}</span></div>
+    <div className="team-info-card"><div className="team-large-avatar">{initials(team.name)}</div><div><span className="eyebrow">CURRENT TEAM</span><h2>{team.name}</h2><p><UsersRound size={16} /> 함께하는 팀원 {members.length}명</p></div><div className="team-info-actions"><span className="team-role">{team.role === "OWNER" ? <Crown size={15} /> : <ShieldCheck size={15} />}{team.role}</span><button type="button" className={`secondary-button default-team-button${team.isDefault ? " active" : ""}`} disabled={defaultBusy} aria-pressed={Boolean(team.isDefault)} onClick={async () => { setDefaultBusy(true); try { await onDefaultTeam(team.isDefault ? null : team.id); } finally { setDefaultBusy(false); } }}><Star size={15} fill={team.isDefault ? "currentColor" : "none"} />{team.isDefault ? "기본 팀" : "기본 팀으로 지정"}</button></div></div>
     <div className="team-two-col">
       <section className="surface-card"><div className="section-head"><div><span className="eyebrow">MEMBERS</span><h2>팀원 목록</h2></div><Pill>{members.length}명</Pill></div>
         {loading ? <Loading /> : members.length ? <div className="member-list">{members.map(member => <div className="member-row" key={member.userId}>
@@ -163,6 +169,17 @@ export default function TeamView({ team, user, onRemoved, onUpdated, onInvite, n
             {freshTeam.inviteCode && <button type="button" className="secondary-button invite-link-button" onClick={onInvite}><Share2 size={16} /> 초대 링크 복사·공유</button>}
             {team.role === "OWNER" && <div className="invite-rotate"><p>{freshTeam.inviteCode ? "새로 발급하면 이전 코드는 즉시 무효화됩니다." : "이전 초대 코드는 사용할 수 없습니다."}</p><button type="button" className="secondary-button" disabled={busy} onClick={rotateCode}><RefreshCw size={15} />{busy ? "발급 중..." : "새 코드 발급"}</button></div>}
           </> : <p className="team-card-note">초대 권한이 있는 팀원만 코드를 확인하고 공유할 수 있습니다. 권한은 방장에게 요청하세요.</p>}
+        </section>
+        <section className="surface-card usage-card"><div className="section-head"><div><span className="eyebrow">STORAGE</span><h2>우리 팀 사용량</h2></div><span className="invite-symbol"><HardDrive size={20} /></span></div>
+          {!usage ? <Loading /> : <>
+            <div className="usage-total"><strong>{formatBytes(usage.bytes)}</strong><span>사진 {usage.photoCount.toLocaleString("ko-KR")}장</span></div>
+            {usage.members.length > 0 ? <ul className="usage-list">{usage.members.map(member => <li key={member.userId}>
+              <span className="usage-name">{member.nickname}{!member.isMember && <small> (탈퇴)</small>}</span>
+              <span className="usage-bar" aria-hidden="true"><i style={{ width: `${usage.bytes ? Math.max(2, Math.round(member.bytes / usage.bytes * 100)) : 0}%` }} /></span>
+              <span className="usage-value">{formatBytes(member.bytes)} · {member.photoCount}장</span>
+            </li>)}</ul> : <p className="team-card-note">아직 올린 사진이 없어요.</p>}
+            <p className="team-card-note">올린 사진 원본 기준이에요. 미리보기용 작은 이미지는 포함하지 않아요.</p>
+          </>}
         </section>
         <section className="surface-card danger-card"><div className="section-head"><div><span className="eyebrow">TEAM ACCOUNT</span><h2>{team.role === "OWNER" ? "팀 삭제" : "팀 탈퇴"}</h2></div></div><p>{team.role === "OWNER" ? "팀을 삭제하면 일정, 사진, 댓글도 함께 삭제됩니다. 이 작업은 되돌릴 수 없어요. 팀을 남기고 떠나려면 팀원 목록의 왕관 버튼으로 방장을 먼저 넘겨주세요." : "탈퇴하면 이 팀의 일정, 사진, 댓글에 더 이상 접근할 수 없습니다."}</p><button type="button" className="danger-button" disabled={busy} onClick={leaveOrDelete}>{team.role === "OWNER" ? <Trash2 size={16} /> : <DoorOpen size={16} />}{busy ? "처리 중..." : team.role === "OWNER" ? "팀 삭제하기" : "팀에서 탈퇴하기"}</button></section>
       </div>

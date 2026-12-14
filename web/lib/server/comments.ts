@@ -1,6 +1,6 @@
 import { and, count, desc, eq, lt, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
-import { comments, teamMembers, users } from "@/db/schema";
+import { comments, notifications, teamMembers, users } from "@/db/schema";
 import { getPhotoRecord } from "@/lib/server/album";
 import { HttpError } from "@/lib/server/http";
 
@@ -110,7 +110,7 @@ export async function createComment(
   authorNickname: string,
   content: string,
 ): Promise<CommentView> {
-  await getPhotoRecord(teamId, photoId);
+  const photo = await getPhotoRecord(teamId, photoId);
   const now = Date.now();
   const comment: CommentRecord = {
     id: crypto.randomUUID(),
@@ -122,7 +122,23 @@ export async function createComment(
     updatedAt: now,
   };
   await getDb().insert(comments).values(comment);
+  if (photo.userId !== userId) await notifyPhotoOwner(teamId, photoId, photo.userId, authorNickname, content, now);
   return commentView(comment, authorNickname);
+}
+
+/** The uploader sees the comment in the notification center; a push follows on the next reminder run. */
+async function notifyPhotoOwner(teamId: string, photoId: string, ownerId: string, authorNickname: string, content: string, now: number) {
+  try {
+    const preview = content.length > 80 ? `${content.slice(0, 79)}…` : content;
+    await getDb().insert(notifications).values({
+      id: crypto.randomUUID(), eventId: null, photoId, teamId, userId: ownerId, kind: "COMMENT",
+      title: `${authorNickname}님이 내 사진에 댓글을 남겼어요`, body: preview,
+      dueAt: now, createdAt: now, pushAttempts: 0,
+    });
+  } catch (error) {
+    // The comment itself is saved; a missing notification must not fail the request.
+    console.error("Comment notification failed", error instanceof Error ? error.message : "unknown error");
+  }
 }
 
 /** Used to determine the team for ID-only comment routes after authentication. */

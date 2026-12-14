@@ -108,7 +108,8 @@ try {
   await db.exec("CREATE ROLE anon; CREATE ROLE authenticated;");
   for (const file of ["0000_left_leader.sql", "0001_private_access.sql", "0003_app_role.sql",
     "0004_login_lockout_visibility.sql", "0005_calendar_photo_cover.sql", "0006_photo_event_link.sql",
-    "0007_event_recurrence.sql", "0008_storage_deletions.sql", "0009_event_rsvps.sql"]) {
+    "0007_event_recurrence.sql", "0008_storage_deletions.sql", "0009_event_rsvps.sql",
+    "0010_recovery_default_team_reactions.sql"]) {
     await db.exec(await readFile(join(root, "drizzle-postgres", file), "utf8"));
   }
   await socket.start();
@@ -575,6 +576,125 @@ try {
       // The handover left the other member able to invite; revoke it (rotates the code) for later checks.
       team = (await mutation(teamPath() + `/members/${member.id}/invite-permission`, owner, "PATCH", { canInvite: false })).payload.team;
       return "owner hands over and gets it back; only the owner can hand over";
+    });
+    await check("RCV-01", async () => {
+      await signup("qarecover");
+      let recover = await login("qarecover");
+      assert.deepEqual((await api("/users/me/recovery-codes", { person: recover })).payload, { available: true, total: 0, remaining: 0 });
+      await mutation("/users/me/recovery-codes", recover, "POST", { password: "wrong" }, 401);
+      const codes = (await mutation("/users/me/recovery-codes", recover, "POST", { password })).payload.codes;
+      assert.equal(codes.length, 10);
+      assert.ok(codes.every(code => /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/.test(code)));
+      const { rows } = await db.query("select code_hash from moadal_private.recovery_codes where user_id=$1", [recover.id]);
+      assert.equal(rows.length, 10);
+      assert.ok(rows.every(row => /^[a-f0-9]{64}$/.test(row.code_hash) && !codes.some(code => row.code_hash.includes(code))));
+      const nextPassword = randomBytes(18).toString("hex");
+      const wrong = await mutation("/auth/recover", undefined, "POST", { username: "qarecover", code: "AAAA-BBBB-CCCC", newPassword: nextPassword }, 401);
+      const unknown = await mutation("/auth/recover", undefined, "POST", { username: "qanobody", code: codes[0], newPassword: nextPassword }, 401);
+      assert.equal(wrong.payload.error, unknown.payload.error);
+      await mutation("/auth/recover", undefined, "POST", { username: "qarecover", code: codes[1], newPassword: "password1" }, 400);
+      await mutation("/auth/recover", undefined, "POST", { username: "QARECOVER", code: codes[1].replace(/-/g, "").toLowerCase(), newPassword: nextPassword });
+      await profile(recover, 401);
+      await login("qarecover", password, 401);
+      recover = await login("qarecover", nextPassword);
+      await mutation("/auth/recover", undefined, "POST", { username: "qarecover", code: codes[1], newPassword: password }, 401);
+      assert.equal((await api("/users/me/recovery-codes", { person: recover })).payload.remaining, 9);
+      const renewed = (await mutation("/users/me/recovery-codes", recover, "POST", { password: nextPassword })).payload.codes;
+      await mutation("/auth/recover", undefined, "POST", { username: "qarecover", code: codes[2], newPassword: password }, 401);
+      assert.equal((await api("/users/me/recovery-codes", { person: recover })).payload.remaining, 10);
+      assert.notDeepEqual(renewed, codes);
+      return "codes shown once, hashed, one-time, renewed codes revoke old ones, same error for unknown ID";
+    });
+    await check("RCV-02", async () => {
+      const target = (await api("/admin/overview", { person: admin })).payload.users.find(x => x.username === "qarecover");
+      await mutation(`/admin/users/${target.id}/temporary-password`, owner, "POST", undefined, 403);
+      await mutation(`/admin/users/${admin.id}/temporary-password`, admin, "POST", undefined, 403);
+      const temporary = (await mutation(`/admin/users/${target.id}/temporary-password`, admin, "POST")).payload.temporaryPassword;
+      assert.ok(temporary.length >= 16);
+      let recover = await login("qarecover", temporary);
+      assert.equal(recover.passwordChangeRequired, true);
+      const nextPassword = randomBytes(18).toString("hex");
+      await mutation("/users/me/password", recover, "POST", { currentPassword: temporary, newPassword: nextPassword });
+      recover = await login("qarecover", nextPassword);
+      assert.equal(recover.passwordChangeRequired, false);
+      assert.ok((await api("/admin/overview", { person: admin })).payload.recentActions.some(x => x.action === "임시 비밀번호 발급"));
+      return "admin-only temporary password forces a password change";
+    });
+    await check("DEF-01", async () => {
+      const second = (await mutation("/teams", owner, "POST", { name: "QA 두번째 팀" }, 201)).payload.team;
+      const defaults = async () => (await api("/teams", { person: owner })).payload.teams.filter(x => x.isDefault).map(x => x.id);
+      assert.deepEqual(await defaults(), []);
+      await mutation("/users/me/default-team", owner, "PUT", { teamId: second.id });
+      assert.deepEqual(await defaults(), [second.id]);
+      await mutation("/users/me/default-team", owner, "PUT", { teamId: team.id });
+      assert.deepEqual(await defaults(), [team.id]);
+      await mutation("/users/me/default-team", outsider, "PUT", { teamId: team.id }, 403);
+      await mutation("/users/me/default-team", owner, "PUT", { teamId: null });
+      assert.deepEqual(await defaults(), []);
+      await mutation("/users/me/default-team", owner, "PUT", { teamId: second.id });
+      await mutation(`/teams/${second.id}`, owner, "DELETE");
+      assert.deepEqual(await defaults(), []);
+      return "one default per member, members only, cleared with the team";
+    });
+    await check("RXN-01", async () => {
+      const base = teamPath() + "/photos";
+      const own = (await mutation(base, owner, "POST", photoForm(), 201)).payload.photos[0];
+      const reactions = base + "/" + own.id + "/reactions";
+      await mutation(reactions, member, "PUT", { kind: "heart" });
+      let summary = (await api(reactions, { person: owner })).payload;
+      assert.equal(summary.counts.heart, 1);
+      assert.equal(summary.mine, null);
+      summary = (await mutation(reactions, member, "PUT", { kind: "laugh" })).payload;
+      assert.equal(summary.counts.heart, 0);
+      assert.equal(summary.counts.laugh, 1);
+      assert.equal(summary.mine, "laugh");
+      await mutation(reactions, member, "PUT", { kind: "angry" }, 400);
+      await mutation(reactions, outsider, "PUT", { kind: "heart" }, 403);
+      assert.equal((await mutation(reactions, member, "PUT", { kind: null })).payload.counts.laugh, 0);
+      const commentAlerts = async () => (await api("/notifications", { person: owner })).payload.notifications.filter(x => x.kind === "COMMENT" && x.photoId === own.id);
+      await mutation(base + "/" + own.id + "/comments", owner, "POST", { content: "내 사진 내 댓글" }, 201);
+      assert.equal((await commentAlerts()).length, 0);
+      await mutation(base + "/" + own.id + "/comments", member, "POST", { content: "멋진 사진이에요" }, 201);
+      const alerts = await commentAlerts();
+      assert.equal(alerts.length, 1);
+      assert.match(alerts[0].body, /멋진 사진이에요/);
+      assert.equal(alerts[0].eventId, null);
+      const download = await api(base + "/" + own.id + "/image?download=1", { person: member });
+      assert.match(download.response.headers.get("content-disposition") || "", /^attachment; filename="moadal-\d{4}-\d{2}-\d{2}-[a-zA-Z0-9]{1,8}\.png"$/);
+      assert.equal(download.response.headers.get("content-disposition") === null, false);
+      assert.equal((await api(base + "/" + own.id + "/image", { person: member })).response.headers.get("content-disposition"), null);
+      return "reactions set/change/clear, comment notifies the uploader only, original download";
+    });
+    await check("USAGE-01", async () => {
+      const usage = (await api(teamPath() + "/usage", { person: member })).payload;
+      const { rows } = await db.query("select count(*)::int as n, coalesce(sum(file_size),0)::bigint as b from moadal_private.photos where team_id=$1", [team.id]);
+      assert.equal(usage.photoCount, rows[0].n);
+      assert.equal(usage.bytes, Number(rows[0].b));
+      assert.equal(usage.members.reduce((sum, x) => sum + x.bytes, 0), usage.bytes);
+      await api(teamPath() + "/usage", { person: outsider, status: 403 });
+      const overview = (await api("/admin/overview", { person: admin })).payload;
+      assert.ok(overview.stats.storageBytes >= usage.bytes);
+      assert.equal(overview.teams.find(x => x.id === team.id).storageBytes, usage.bytes);
+      return `${usage.photoCount} photos, ${usage.bytes} bytes`;
+    });
+    await check("YEAR-01", async () => {
+      const year = Number(day.slice(0, 4));
+      const monthNumber = Number(day.slice(5, 7));
+      const book = (await api(teamPath() + "/yearbook?offsetMinutes=-540", { person: member })).payload;
+      assert.ok(book.years.includes(year));
+      assert.equal(book.year, book.years[0]);
+      const current = (await api(teamPath() + `/yearbook?offsetMinutes=-540&year=${year}`, { person: member })).payload;
+      assert.equal(current.months.length, 12);
+      assert.ok(current.months[monthNumber - 1].photoCount >= 1);
+      assert.ok(current.months[monthNumber - 1].cover?.thumbnailUrl);
+      assert.equal(current.summary.photoCount, current.months.reduce((sum, x) => sum + x.photoCount, 0));
+      const monthPhotos = (await api(teamPath() + `/yearbook?offsetMinutes=-540&year=${year}&month=${monthNumber}`, { person: member })).payload;
+      assert.equal(monthPhotos.photos.length, current.months[monthNumber - 1].photoCount);
+      assert.ok(current.highlights.every(x => ["meeting", "trip", "anniversary"].includes(x.category) && Date.parse(x.startAt) <= Date.now()));
+      await api(teamPath() + "/yearbook?offsetMinutes=-540&year=1999", { person: member, status: 400 });
+      await api(teamPath() + "/yearbook?offsetMinutes=-540&month=13&year=2026", { person: member, status: 400 });
+      await api(teamPath() + "/yearbook?offsetMinutes=-540", { person: outsider, status: 403 });
+      return `${year}: ${current.summary.photoCount} photos, ${current.summary.eventCount} past events`;
     });
     await check("ADMIN-01", async () => {
       await api("/admin/overview", { person: owner, status: 403 });

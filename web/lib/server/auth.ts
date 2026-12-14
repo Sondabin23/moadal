@@ -27,7 +27,7 @@ export function isReservedAdminUsername(identifier: string): boolean {
 }
 
 export type User = typeof users.$inferSelect;
-export type PublicUser = Pick<User, "id" | "email" | "username" | "nickname" | "isAdmin"> & {
+export type PublicUser = Pick<User, "id" | "email" | "username" | "nickname" | "isAdmin" | "passwordChangeRequired"> & {
   createdAt: string;
   hasPassword: boolean;
 };
@@ -128,6 +128,7 @@ export function publicUser(user: User): PublicUser {
     username: user.username,
     nickname: user.nickname,
     isAdmin: user.isAdmin,
+    passwordChangeRequired: user.passwordChangeRequired,
     hasPassword: user.verificationMethod !== "google" && user.verificationMethod !== "kakao",
     createdAt: new Date(user.createdAt).toISOString(),
   };

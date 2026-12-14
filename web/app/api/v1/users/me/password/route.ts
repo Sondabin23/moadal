@@ -35,7 +35,7 @@ export async function POST(request: Request) {
     const passwordHash = await hashPassword(newPassword);
     const db = getDb();
     await db.transaction(async (tx) => {
-      const updated = await tx.update(users).set({ passwordHash })
+      const updated = await tx.update(users).set({ passwordHash, passwordChangeRequired: false })
         .where(and(eq(users.id, user.id), eq(users.passwordHash, user.passwordHash)))
         .returning({ id: users.id });
       if (!updated.length) throw new HttpError(409, "계정 정보가 변경됐습니다. 다시 로그인해주세요.");

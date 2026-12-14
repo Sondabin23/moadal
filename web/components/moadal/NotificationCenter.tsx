@@ -7,6 +7,7 @@ import { api, json } from "@/lib/client/api";
 type EventNotification = {
   id: string;
   eventId: string | null;
+  photoId?: string | null;
   teamId: string | null;
   kind: string;
   title: string;
@@ -31,7 +32,7 @@ function timeLabel(value: string) {
   return Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat("ko-KR", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(date);
 }
 
-export default function NotificationCenter({ onOpenEvent }: { onOpenEvent?: (teamId: string, eventId: string) => void }) {
+export default function NotificationCenter({ onOpenEvent, onOpenPhoto }: { onOpenEvent?: (teamId: string, eventId: string) => void; onOpenPhoto?: (teamId: string, photoId: string) => void }) {
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState<EventNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -114,6 +115,9 @@ export default function NotificationCenter({ onOpenEvent }: { onOpenEvent?: (tea
     if (item.teamId && item.eventId && onOpenEvent) {
       setOpen(false);
       onOpenEvent(item.teamId, item.eventId);
+    } else if (item.teamId && item.photoId && onOpenPhoto) {
+      setOpen(false);
+      onOpenPhoto(item.teamId, item.photoId);
     }
   }
 
@@ -172,7 +176,7 @@ export default function NotificationCenter({ onOpenEvent }: { onOpenEvent?: (tea
         </button>) : <p className="notification-empty">아직 도착한 알림이 없어요.</p>}
       </div>
       {error && <p className="notification-error" role="alert">{error} <button type="button" onClick={() => void load()}><RefreshCw size={13} /> 다시 시도</button></p>}
-      <div className="notification-push"><div><strong>브라우저 푸시 알림</strong><p>{pushConfig?.available && pushConfig.publicKey ? pushSupported ? "앱을 열지 않아도 일정 알림을 받을 수 있어요." : "현재 브라우저에서 사용할 수 없어요." : "푸시 알림 준비 중이에요. 앱 안의 알림함은 사용할 수 있어요."}</p></div><button type="button" className="secondary-button small" disabled={!pushConfig?.available || !pushConfig.publicKey || !pushSupported || pushBusy} onClick={() => void togglePush()}>{!pushConfig?.available ? "준비 중" : pushBusy ? "처리 중..." : pushSubscribed ? "끄기" : "켜기"}</button></div>
+      <div className="notification-push"><div><strong>브라우저 푸시 알림</strong><p>{pushConfig?.available && pushConfig.publicKey ? pushSupported ? "앱을 열지 않아도 일정·댓글 알림을 받을 수 있어요." : "현재 브라우저에서 사용할 수 없어요." : "푸시 알림 준비 중이에요. 앱 안의 알림함은 사용할 수 있어요."}</p></div><button type="button" className="secondary-button small" disabled={!pushConfig?.available || !pushConfig.publicKey || !pushSupported || pushBusy} onClick={() => void togglePush()}>{!pushConfig?.available ? "준비 중" : pushBusy ? "처리 중..." : pushSubscribed ? "끄기" : "켜기"}</button></div>
       {pushError && <p className="notification-error" role="alert">{pushError}</p>}
     </section>}
   </div>;

@@ -475,3 +475,87 @@
 .event-rsvp-list li.event-rsvp-no{background:#f6eeee}
 .event-rsvp-list li.event-rsvp-maybe{background:#f8f3e8}
 .event-rsvp-error{margin:0;color:#a04040;font-size:13px}
+/* Account recovery, default team, reactions, downloads, usage and the year album. */
+.primary-button.small{min-height:34px;padding:0 12px;font-size:11px}
+.forgot-password-link{align-self:center;margin-top:2px}
+.recovery-reset-intro{display:flex;gap:8px;align-items:flex-start;padding:11px 12px;border-radius:10px;background:#f3f9f2;color:#3c5a49;font-size:12px;line-height:1.55}
+.recovery-reset-intro svg{flex:none;margin-top:2px;color:var(--green)}
+.recovery-card{margin-top:18px}
+.recovery-status{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 14px}
+.recovery-warning{font-size:12px;font-weight:700;color:#b06a43}
+.recovery-form{margin-top:6px}
+.recovery-form-actions{display:flex;gap:8px;justify-content:flex-end}
+.recovery-code-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:4px 0 6px;padding:0;list-style:none;counter-reset:code}
+.recovery-code-list li{counter-increment:code;display:flex;align-items:center;gap:8px;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:#fbfdfa}
+.recovery-code-list li::before{content:counter(code);min-width:16px;color:var(--muted);font-size:11px;font-weight:800}
+.recovery-code-list code,.temporary-password code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;font-weight:700;letter-spacing:.04em;color:var(--ink)}
+.temporary-password{padding:12px 14px;border-radius:10px;background:#f3f9f2;text-align:center;user-select:all}
+.password-change-required{margin:0 0 14px}
+.default-team-hint{display:flex;align-items:center;gap:5px;margin:-4px 0 10px;color:var(--muted);font-size:11px;font-weight:650}
+.default-team-star{color:#b7c6bb}
+.default-team-star.active,.team-menu-default{color:#e0a43a}
+.team-menu-default{flex:none;margin-left:auto}
+.team-info-actions{display:flex;flex-direction:column;align-items:flex-end;gap:8px;margin-left:auto}
+.default-team-button{min-height:34px;padding:0 11px;font-size:11px}
+.default-team-button.active{border-color:#f1dfb9;background:#fff9ec;color:#a87719}
+.usage-total{display:flex;align-items:baseline;gap:10px;margin:2px 0 12px}
+.usage-total strong{font-size:26px;color:var(--ink)}
+.usage-total span{color:var(--muted);font-size:12px;font-weight:700}
+.usage-list{display:grid;gap:9px;margin:0 0 10px;padding:0;list-style:none}
+.usage-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name value" "bar bar";gap:4px 10px;font-size:12px}
+.usage-name{grid-area:name;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:750;color:var(--ink)}
+.usage-name small{color:var(--muted);font-weight:600}
+.usage-value{grid-area:value;color:var(--muted);font-weight:700}
+.usage-bar{grid-area:bar;height:6px;border-radius:6px;background:#eef4ee;overflow:hidden}
+.usage-bar i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,#7cc29a,#2e7654)}
+.album-head-actions{display:flex;align-items:center;gap:8px}
+.album-select-bar{position:sticky;top:0;z-index:3;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px;padding:10px 12px;border:1px solid #d7e8da;border-radius:12px;background:#f3f9f2;font-size:12px;font-weight:750;color:#2f5f45}
+.album-select-bar div{display:flex;gap:6px}
+.photo-tile.picked{outline:3px solid var(--green);outline-offset:-3px}
+.photo-tile.picked img{opacity:.78}
+.photo-pick-mark{position:absolute;top:8px;right:8px;z-index:2;display:grid;place-items:center;width:24px;height:24px;border:2px solid white;border-radius:50%;background:#1d3a2b66;color:white;font-size:13px;font-weight:900;box-shadow:0 2px 8px #0003}
+.photo-tile.picked .photo-pick-mark{background:var(--green)}
+.photo-reactions{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 12px}
+.reaction-button{display:inline-flex;align-items:center;gap:4px;min-height:32px;padding:0 10px;border:1px solid var(--line);border-radius:20px;background:white;font-size:15px;line-height:1;cursor:pointer}
+.reaction-button small{font-size:11px;font-weight:800;color:#52705f}
+.reaction-button:hover{background:#f3f9f2}
+.reaction-button.mine{border-color:#9ccfb0;background:#e7f3e9}
+.year-tabs{display:flex;gap:6px;margin:0 0 16px;overflow-x:auto;padding-bottom:2px}
+.year-tabs button{flex:none;min-height:36px;padding:0 16px;border:1px solid var(--line);border-radius:20px;background:white;color:#5d7767;font-size:13px;font-weight:800}
+.year-tabs button.active{border-color:var(--green);background:var(--green);color:white}
+.yearbook-summary.is-loading,.yearbook .surface-card[aria-busy=true]{opacity:.6}
+.yearbook-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.yearbook-stats div{display:grid;justify-items:start;gap:3px;padding:13px 14px;border-radius:12px;background:#f5faf4;color:var(--green)}
+.yearbook-stats strong{font-size:24px;color:var(--ink)}
+.yearbook-stats span{font-size:11px;font-weight:750;color:var(--muted)}
+.yearbook-facts{display:grid;gap:6px;margin-top:14px;font-size:13px;color:#4b6656}
+.yearbook-facts p{margin:0}
+.yearbook-contributor{display:inline-flex;gap:3px;align-items:baseline;margin-left:8px;font-weight:800;color:var(--ink)}
+.yearbook-contributor small{color:var(--muted);font-weight:700}
+.yearbook .surface-card+.surface-card{margin-top:18px}
+.yearbook-months{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+.yearbook-month{position:relative;aspect-ratio:3/4;overflow:hidden;padding:0;border:0;border-radius:12px;background:#eef4ee;text-align:left;cursor:pointer}
+.yearbook-month:disabled{cursor:default}
+.yearbook-month img{width:100%;height:100%;object-fit:cover}
+.yearbook-month-empty{display:grid;place-items:center;height:100%;color:#b6c7ba}
+.yearbook-month-label{position:absolute;inset:auto 0 0;display:grid;gap:1px;padding:18px 9px 8px;background:linear-gradient(transparent,#10261acc);color:white}
+.yearbook-month.empty .yearbook-month-label{background:none;color:#6f8a79}
+.yearbook-month-label strong{font-size:13px}
+.yearbook-month-label small{font-size:10px;font-weight:650;opacity:.9}
+.yearbook-timeline{position:relative;display:grid;gap:12px;margin:0;padding:0 0 0 18px;list-style:none}
+.yearbook-timeline::before{content:"";position:absolute;top:6px;bottom:6px;left:5px;width:2px;background:#e1ece2}
+.yearbook-timeline li{position:relative}
+.yearbook-dot{position:absolute;top:14px;left:-18px;width:12px;height:12px;border:3px solid white;border-radius:50%;background:var(--green);box-shadow:0 0 0 1px #cfe3d4}
+.yearbook-event{display:flex;align-items:center;gap:12px;padding:11px 13px;border:1px solid var(--line);border-radius:12px;background:white}
+.yearbook-event>div{display:grid;gap:2px;min-width:0;flex:1}
+.yearbook-event small{color:var(--muted);font-size:11px;font-weight:700}
+.yearbook-event strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink);font-size:14px}
+.yearbook-event span{color:#6b8576;font-size:12px}
+.yearbook-event img{flex:none;width:56px;height:56px;border-radius:10px;object-fit:cover}
+.yearbook-month-grid{max-height:62vh;overflow:auto}
+.yearbook-viewer{display:grid;gap:10px;justify-items:start}
+.yearbook-viewer img{width:100%;max-height:64vh;object-fit:contain;border-radius:12px;background:#f1f5f0}
+.yearbook-viewer p{margin:0;color:var(--muted);font-size:12px;font-weight:700}
+.bottom-nav,.bottom-nav.has-invite{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+@media(max-width:1000px){.yearbook-months{grid-template-columns:repeat(4,minmax(0,1fr))}.yearbook-stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:640px){.yearbook-months{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.yearbook-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.yearbook-stats div:first-child{grid-column:1/-1}.recovery-code-list{grid-template-columns:1fr}.team-info-actions{align-items:flex-start;margin-left:0}.album-select-bar{top:4px}}
