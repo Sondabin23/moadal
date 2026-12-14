@@ -4,6 +4,7 @@ import { getDb } from "@/db";
 import { calendarEvents, comments, photos, teamMembers, users } from "@/db/schema";
 import { HttpError } from "@/lib/server/http";
 import { imageStorage } from "@/lib/server/storage";
+import { purgeStoredObjects, queueStorageDeletion } from "@/lib/server/storage-cleanup";
 
 // ALB-02..05, SEC-11: all upload checks run on the server.
 const MAX_FILES = 10;
@@ -237,6 +238,41 @@ export async function listPhotos(teamId: string, range: PhotoRange | null = null
   return rows.map(({ photo, uploaderNickname }) => photoView(photo, uploaderNickname));
 }
 
+export const ALBUM_PAGE_SIZE = 60;
+
+export type AlbumPage = { photos: PhotoView[]; nextCursor: string | null; total: number };
+
+function decodeAlbumCursor(raw: string): { createdAt: number; id: string } {
+  const match = /^(\d{1,16})_([a-zA-Z0-9-]{1,80})$/.exec(raw);
+  const createdAt = match ? Number(match[1]) : NaN;
+  if (!match || !Number.isSafeInteger(createdAt)) throw new HttpError(400, "사진 목록 위치를 확인할 수 없습니다. 새로고침해주세요.");
+  return { createdAt, id: match[2] };
+}
+
+/** The album, newest first, a page at a time (keyset pagination on createdAt, id). */
+export async function listAlbumPage(teamId: string, rawCursor: string | null, pageSize = ALBUM_PAGE_SIZE): Promise<AlbumPage> {
+  const cursor = rawCursor ? decodeAlbumCursor(rawCursor) : null;
+  const db = getDb();
+  const rows = await db
+    .select({ photo: photos, uploaderNickname: sql<string>`coalesce(${teamMembers.teamNickname}, ${users.nickname})` })
+    .from(photos)
+    .innerJoin(users, eq(photos.userId, users.id))
+    .leftJoin(teamMembers, and(eq(teamMembers.teamId, photos.teamId), eq(teamMembers.userId, photos.userId)))
+    .where(and(eq(photos.teamId, teamId), cursor
+      ? or(lt(photos.createdAt, cursor.createdAt), and(eq(photos.createdAt, cursor.createdAt), lt(photos.id, cursor.id)))
+      : undefined))
+    .orderBy(desc(photos.createdAt), desc(photos.id))
+    .limit(pageSize + 1);
+  const page = rows.slice(0, pageSize);
+  const last = page.at(-1)?.photo;
+  const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(photos).where(eq(photos.teamId, teamId));
+  return {
+    photos: page.map(({ photo, uploaderNickname }) => photoView(photo, uploaderNickname)),
+    nextCursor: rows.length > pageSize && last ? `${last.createdAt}_${last.id}` : null,
+    total,
+  };
+}
+
 /** Photos linked to one event, newest first. */
 export async function listEventPhotos(teamId: string, eventId: string): Promise<PhotoView[]> {
   await requireTeamEvent(teamId, eventId);
@@ -371,9 +407,12 @@ export async function uploadPhotos(
     }
     await getDb().insert(photos).values(values);
   } catch (error) {
-    const cleanup = await Promise.allSettled(uploadedKeys.map((key) => imageStorage.delete(key)));
-    if (cleanup.some((item) => item.status === "rejected")) {
-      console.error("Failed to clean up a rejected photo upload");
+    // No row references these objects. Queue them so a failed delete is retried.
+    try {
+      await queueStorageDeletion(getDb(), uploadedKeys);
+      await purgeStoredObjects(uploadedKeys);
+    } catch (cleanupError) {
+      console.error("Failed to clean up a rejected photo upload", cleanupError instanceof Error ? cleanupError.message : "unknown");
     }
     throw error;
   }
@@ -381,23 +420,23 @@ export async function uploadPhotos(
   return values.map((value) => photoView(value as PhotoRecord, displayNickname));
 }
 
-export async function deletePhoto(teamId: string, photoId: string, userId: string): Promise<void> {
+/** The uploader, or the team owner moderating the team, deletes a photo. */
+export async function deletePhoto(teamId: string, photoId: string, userId: string, isTeamOwner = false): Promise<void> {
   const photo = await getPhotoRecord(teamId, photoId);
-  if (photo.userId !== userId) {
+  if (photo.userId !== userId && !isTeamOwner) {
     throw new HttpError(403, "본인이 업로드한 사진만 삭제할 수 있습니다.");
   }
 
-  // The database ceases to reference the private objects before storage cleanup.
-  // A failed object deletion can leave an orphan, but not a visible row pointing
-  // to a missing image.
+  // Rows go first and the objects are queued in the same transaction, so a failed
+  // Storage call is retried by the scheduled cleanup instead of leaving an orphan.
+  const paths = [photo.filePath, photo.thumbnailPath];
   await getDb().transaction(async (tx) => {
     await tx.delete(comments).where(and(eq(comments.photoId, photoId), eq(comments.teamId, teamId)));
-    await tx.delete(photos).where(and(eq(photos.id, photoId), eq(photos.teamId, teamId)));
+    const removed = await tx.delete(photos)
+      .where(and(eq(photos.id, photoId), eq(photos.teamId, teamId), isTeamOwner ? undefined : eq(photos.userId, userId)))
+      .returning({ id: photos.id });
+    if (!removed.length) throw new HttpError(404, "사진을 찾을 수 없습니다.");
+    await queueStorageDeletion(tx, paths);
   });
-
-  const paths = [...new Set([photo.filePath, photo.thumbnailPath])];
-  const cleanup = await Promise.allSettled(paths.map((path) => imageStorage.delete(path)));
-  if (cleanup.some((item) => item.status === "rejected")) {
-    console.error("Failed to clean up an orphaned photo object", photoId);
-  }
+  await purgeStoredObjects(paths);
 }

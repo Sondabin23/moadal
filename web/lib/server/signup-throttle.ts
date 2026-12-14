@@ -12,7 +12,7 @@ async function opaqueKey(value: string): Promise<string> {
   return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** Atomic D1 counter: parallel Worker requests cannot each slip through the limit. */
+/** Atomic Postgres counter: parallel requests cannot each slip through the limit. */
 async function consume(key: string, maximum: number): Promise<void> {
   const now = Date.now();
   const cutoff = now - WINDOW_MS;

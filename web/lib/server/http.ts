@@ -20,11 +20,26 @@ export function errorResponse(error: unknown): Response {
   );
 }
 
+/**
+ * Origins this request may legitimately come from: the URL the server sees and the
+ * Host the browser addressed. A browser always sends the Host it connected to, so a
+ * cross-site page cannot make its own Origin match it. Accepting both lets one local
+ * server answer on `localhost` and `127.0.0.1` alike (QA BASE-02).
+ */
+function allowedOrigins(request: Request): Set<string> {
+  const url = new URL(request.url);
+  const allowed = new Set([url.origin]);
+  const host = request.headers.get("host")?.trim();
+  if (host && /^[a-z0-9.\-]+(:\d{1,5})?$|^\[[0-9a-f:.]+\](:\d{1,5})?$/i.test(host)) {
+    allowed.add(`${url.protocol}//${host.toLowerCase()}`);
+  }
+  return allowed;
+}
+
 /** Reject cross-origin browser writes before touching session-backed state. */
 export function assertSameOrigin(request: Request): void {
   const origin = request.headers.get("origin");
-  const expected = new URL(request.url).origin;
-  if ((origin && origin !== expected) || request.headers.get("sec-fetch-site") === "cross-site") {
+  if ((origin && !allowedOrigins(request).has(origin.toLowerCase())) || request.headers.get("sec-fetch-site") === "cross-site") {
     throw new HttpError(403, "허용되지 않은 요청입니다.");
   }
 }

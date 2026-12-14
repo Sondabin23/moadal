@@ -108,10 +108,11 @@ export async function updateCalendarRow(
   return updated ? findCalendarRow(teamId, eventId) : null;
 }
 
-export async function deleteCalendarRow(teamId: string, eventId: string, userId: string): Promise<boolean> {
+/** Delete one event; pass userId to require that user be its author, null for the team owner. */
+export async function deleteCalendarRow(teamId: string, eventId: string, userId: string | null): Promise<boolean> {
   const [deleted] = await getDb()
     .delete(calendarEvents)
-    .where(and(eq(calendarEvents.teamId, teamId), eq(calendarEvents.id, eventId), eq(calendarEvents.userId, userId)))
+    .where(and(eq(calendarEvents.teamId, teamId), eq(calendarEvents.id, eventId), userId === null ? undefined : eq(calendarEvents.userId, userId)))
     .returning({ id: calendarEvents.id });
   return Boolean(deleted);
 }

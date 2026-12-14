@@ -269,3 +269,30 @@ export const comments = moadalPrivate.table("comments", {
   index("comments_photo_created_idx").on(table.photoId, table.createdAt),
   index("comments_team_idx").on(table.teamId),
 ]);
+
+// Storage objects queued for deletion after their photo rows were removed.
+export const storageDeletions = moadalPrivate.table("storage_deletions", {
+  path: text("path").primaryKey(),
+  createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  attempts: integer("attempts").notNull().default(0),
+  nextAttemptAt: bigint("next_attempt_at", { mode: "number" }).notNull(),
+}, (table) => [
+  index("storage_deletions_next_attempt_idx").on(table.nextAttemptAt),
+]);
+
+export const RSVP_STATUSES = ["yes", "no", "maybe"] as const;
+export type RsvpStatus = (typeof RSVP_STATUSES)[number];
+
+// One attendance answer per member per occurrence (0 for a one-off event).
+export const eventRsvps = moadalPrivate.table("event_rsvps", {
+  eventId: text("event_id").notNull().references(() => calendarEvents.id, { onDelete: "cascade" }),
+  occurrenceAt: bigint("occurrence_at", { mode: "number" }).notNull().default(0),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  teamId: text("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
+  status: text("status").$type<RsvpStatus>().notNull(),
+  updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.eventId, table.occurrenceAt, table.userId] }),
+  index("event_rsvps_team_user_idx").on(table.teamId, table.userId),
+  check("event_rsvps_status_ck", sql`${table.status} in ('yes', 'no', 'maybe')`),
+]);

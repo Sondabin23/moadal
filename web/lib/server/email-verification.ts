@@ -31,7 +31,7 @@ async function hashToken(token: string): Promise<string> {
   return Array.from(hash, byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** The link secret is returned only to the sending route; D1 stores its SHA-256 digest. */
+/** The link secret is returned only to the sending route; the database stores its SHA-256 digest. */
 export async function issueEmailVerificationToken(userId: string): Promise<string> {
   const token = encodeBase64Url(crypto.getRandomValues(new Uint8Array(32)));
   const now = Date.now();

@@ -4,6 +4,7 @@ import { getDb } from "@/db";
 import { photos, teamMembers, teams } from "@/db/schema";
 import type { User } from "./auth";
 import { HttpError } from "./http";
+import { purgeStoredObjects, queueStorageDeletion } from "./storage-cleanup";
 import {
   countTeamMembers, findMembership, findTeamByCode, findTeamById,
   listTeamMembers, listUserTeams,
@@ -67,7 +68,7 @@ export async function getUserTeam(user: User, teamId: string) {
   return publicTeam(team, membership, await countTeamMembers(teamId));
 }
 
-// TEAM-01..03: D1 batch runs the two inserts as one transaction.
+// TEAM-01..03: the two inserts run in one transaction.
 export async function createTeam(user: User, name: string) {
   const db = getDb();
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -223,11 +224,40 @@ export async function setInvitePermission(owner: User, teamId: string, targetUse
   return { member, team: publicTeam(updatedTeam, ownerMembership, members.length) };
 }
 
+/**
+ * TEAM-OWNER: the owner hands the team to another member in one transaction.
+ * The team row is locked, so a concurrent delete, leave or second handover waits
+ * and then sees the new owner. The former owner stays in the team as a member who
+ * may still invite.
+ */
+export async function transferOwnership(owner: User, teamId: string, targetUserId: string) {
+  if (targetUserId === owner.id) throw new HttpError(400, "이미 이 팀의 방장입니다.");
+  await getDb().transaction(async (tx) => {
+    const [team] = await tx.select().from(teams).where(eq(teams.id, teamId)).for("update");
+    if (!team) throw new HttpError(404, "팀을 찾을 수 없습니다.");
+    if (team.ownerId !== owner.id) throw new HttpError(403, "방장만 방장을 넘길 수 있습니다.");
+    const [target] = await tx.select().from(teamMembers)
+      .where(and(eq(teamMembers.teamId, teamId), eq(teamMembers.userId, targetUserId))).for("update");
+    if (!target || target.role !== "MEMBER") throw new HttpError(404, "팀원을 찾을 수 없습니다.");
+    await tx.update(teams).set({ ownerId: targetUserId }).where(eq(teams.id, teamId));
+    await tx.update(teamMembers).set({ role: "OWNER", canInvite: true }).where(eq(teamMembers.id, target.id));
+    const demoted = await tx.update(teamMembers).set({ role: "MEMBER", canInvite: true })
+      .where(and(eq(teamMembers.teamId, teamId), eq(teamMembers.userId, owner.id), eq(teamMembers.role, "OWNER")))
+      .returning({ id: teamMembers.id });
+    if (!demoted.length) throw new HttpError(409, "팀 정보가 변경됐습니다. 다시 시도해주세요.");
+  });
+  const [updatedTeam, membership, members] = await Promise.all([
+    findTeamById(teamId), findMembership(teamId, owner.id), getMembers(teamId),
+  ]);
+  if (!updatedTeam || !membership) throw new HttpError(409, "팀 정보가 변경됐습니다. 다시 시도해주세요.");
+  return { team: publicTeam(updatedTeam, membership, members.length), members };
+}
+
 export async function leaveTeam(user: User, teamId: string) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const membership = await findMembership(teamId, user.id);
     if (!membership) throw new HttpError(403, "접근 권한이 없습니다.");
-    if (membership.role === "OWNER") throw new HttpError(403, "팀 소유자는 탈퇴할 수 없습니다. 팀 삭제를 이용해주세요.");
+    if (membership.role === "OWNER") throw new HttpError(403, "방장은 탈퇴할 수 없습니다. 다른 팀원에게 방장을 넘긴 뒤 탈퇴하거나 팀을 삭제해주세요.");
     if (!membership.canInvite) {
       // If a concurrent OWNER grant changed the flag, retry the rotating path.
       const [removed] = await getDb().delete(teamMembers)
@@ -237,7 +267,7 @@ export async function leaveTeam(user: User, teamId: string) {
       continue;
     }
 
-    // A former inviter may have copied the code. Invalidate it in the same D1
+    // A former inviter may have copied the code. Invalidate it in the same database
     // transaction that removes their membership, including for inactive teams.
     const team = await findTeamById(teamId);
     if (!team) throw new HttpError(404, "팀을 찾을 수 없습니다.");
@@ -267,23 +297,17 @@ export async function leaveTeam(user: User, teamId: string) {
 export async function deleteTeam(user: User, teamId: string) {
   const team = await findTeamById(teamId);
   if (!team || team.ownerId !== user.id) throw new HttpError(403, "팀 소유자만 팀을 삭제할 수 있습니다.");
-  const deletedPhotos = await getDb().transaction(async (tx) => {
+  const deletedPaths = await getDb().transaction(async (tx) => {
     const rows = await tx.select({ filePath: photos.filePath, thumbnailPath: photos.thumbnailPath })
       .from(photos).where(eq(photos.teamId, teamId));
+    const paths = rows.flatMap(({ filePath, thumbnailPath }) => [filePath, thumbnailPath]);
+    await queueStorageDeletion(tx, paths);
     const deleted = await tx.delete(teams)
       .where(and(eq(teams.id, teamId), eq(teams.ownerId, user.id)))
       .returning({ id: teams.id });
     if (!deleted.length) throw new HttpError(403, "팀 소유자만 팀을 삭제할 수 있습니다.");
-    return rows;
+    return paths;
   });
-  const keys = [...new Set(deletedPhotos.flatMap(({ filePath, thumbnailPath }) => [filePath, thumbnailPath]))];
-
-  // Object keys are private R2 keys. A failed cleanup is logged for operators.
-  if (keys.length > 0) {
-    const { imageStorage } = await import("./storage");
-    const results = await Promise.allSettled(keys.map((key) => imageStorage.delete(key)));
-    for (const result of results) if (result.status === "rejected") {
-      console.error("Team photo cleanup failed", result.reason);
-    }
-  }
+  // Queued in the same transaction; the scheduled cleanup retries any failure.
+  await purgeStoredObjects(deletedPaths);
 }

@@ -91,11 +91,13 @@ export async function editTeamEvent(teamId: string, eventId: string, payload: un
   return serialize(updated);
 }
 
+/** The author, or the team owner moderating the team, deletes an event. */
 export async function removeTeamEvent(teamId: string, eventId: string): Promise<void> {
-  const { user } = await requireTeamMember(teamId);
+  const { user, membership } = await requireTeamMember(teamId);
   const current = await accessibleEvent(teamId, eventId);
-  if (current.userId !== user.id) throw new HttpError(403, "본인이 작성한 일정만 삭제할 수 있습니다.");
-  if (!(await deleteCalendarRow(teamId, eventId, user.id))) {
+  const isOwner = membership.role === "OWNER";
+  if (current.userId !== user.id && !isOwner) throw new HttpError(403, "본인이 작성한 일정만 삭제할 수 있습니다.");
+  if (!(await deleteCalendarRow(teamId, eventId, isOwner ? null : user.id))) {
     throw new HttpError(404, "일정을 찾을 수 없습니다.");
   }
 }

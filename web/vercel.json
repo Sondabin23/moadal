@@ -5,6 +5,11 @@
       "schedule": "*/15 * * * *",
       "path": "/api/internal/reminders",
       "requestMethod": "POST"
+    },
+    "storage-cleanup": {
+      "schedule": "7 * * * *",
+      "path": "/api/internal/storage-cleanup",
+      "requestMethod": "POST"
     }
   }
 }

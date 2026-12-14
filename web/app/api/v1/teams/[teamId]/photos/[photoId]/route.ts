@@ -20,8 +20,8 @@ export async function DELETE(request: Request, context: Context): Promise<Respon
   try {
     assertSameOrigin(request);
     const { teamId, photoId } = await context.params;
-    const { user } = await requireTeamMember(teamId);
-    await deletePhoto(teamId, photoId, user.id);
+    const { user, membership } = await requireTeamMember(teamId);
+    await deletePhoto(teamId, photoId, user.id, membership.role === "OWNER");
     return Response.json({ success: true });
   } catch (error) {
     return errorResponse(error);

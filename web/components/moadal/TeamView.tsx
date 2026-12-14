@@ -110,6 +110,21 @@ export default function TeamView({ team, user, onRemoved, onUpdated, onInvite, n
     } finally { setBusyAction(""); }
   }
 
+  async function handOver(member: Member) {
+    if (busyAction || team.role !== "OWNER" || member.role === "OWNER") return;
+    if (!window.confirm(`${member.nickname}님에게 방장을 넘길까요? 넘긴 뒤에는 일반 팀원이 되고, 가입 승인과 팀 삭제는 새 방장만 할 수 있어요.`)) return;
+    setBusyAction(`owner:${member.userId}`);
+    try {
+      const result = await api<{ team: Team; members: Member[] }>(`/teams/${team.id}/members/${member.userId}/owner`, json("POST"));
+      setMembers(result.members);
+      setRequests([]);
+      setFreshTeam(result.team); onUpdated(result.team); setCopied(false);
+      notify(`${member.nickname}님이 새 방장이 됐습니다.`);
+    } catch (cause) {
+      notify(cause instanceof Error ? cause.message : "방장을 넘기지 못했습니다.");
+    } finally { setBusyAction(""); }
+  }
+
   async function leaveOrDelete() {
     const owner = team.role === "OWNER";
     if (!window.confirm(owner ? `‘${team.name}’ 팀과 모든 일정·사진·댓글을 영구 삭제할까요?` : `‘${team.name}’ 팀에서 탈퇴할까요?`)) return;
@@ -133,7 +148,7 @@ export default function TeamView({ team, user, onRemoved, onUpdated, onInvite, n
         {loading ? <Loading /> : members.length ? <div className="member-list">{members.map(member => <div className="member-row" key={member.userId}>
           <span className="avatar">{initials(member.nickname)}</span>
           <div className="member-details"><strong>{member.nickname}{member.userId === user.id && <span className="member-me">나</span>}</strong><small>{member.role === "OWNER" ? "방장" : member.canInvite ? "초대 권한이 있는 팀원" : "팀원"}</small></div>
-          {member.role === "OWNER" ? <Pill tone="peach">방장</Pill> : team.role === "OWNER" ? <button type="button" className={`secondary-button member-invite-button${member.canInvite ? " member-invite-active" : ""}`} onClick={() => changeInvitePermission(member)} disabled={Boolean(busyAction)} aria-label={`${member.nickname}님 초대 권한 ${member.canInvite ? "회수" : "부여"}`}>{busyAction === member.userId ? "처리 중..." : member.canInvite ? "권한 회수" : "초대 권한 주기"}</button> : member.canInvite ? <Pill>초대 가능</Pill> : null}
+          {member.role === "OWNER" ? <Pill tone="peach">방장</Pill> : team.role === "OWNER" ? <div className="member-actions"><button type="button" className={`secondary-button member-invite-button${member.canInvite ? " member-invite-active" : ""}`} onClick={() => changeInvitePermission(member)} disabled={Boolean(busyAction)} aria-label={`${member.nickname}님 초대 권한 ${member.canInvite ? "회수" : "부여"}`}>{busyAction === member.userId ? "처리 중..." : member.canInvite ? "권한 회수" : "초대 권한 주기"}</button><button type="button" className="icon-button outlined member-owner-button" onClick={() => handOver(member)} disabled={Boolean(busyAction)} aria-label={`${member.nickname}님에게 방장 넘기기`} title="방장 넘기기">{busyAction === `owner:${member.userId}` ? <RefreshCw size={15} /> : <Crown size={15} />}</button></div> : member.canInvite ? <Pill>초대 가능</Pill> : null}
         </div>)}</div> : <Empty icon={<UsersRound size={26} />} title="팀원이 없어요" text="초대 코드를 공유하면 방장에게 가입 요청이 도착합니다." />}
       </section>
       <div className="team-side-stack">
@@ -149,7 +164,7 @@ export default function TeamView({ team, user, onRemoved, onUpdated, onInvite, n
             {team.role === "OWNER" && <div className="invite-rotate"><p>{freshTeam.inviteCode ? "새로 발급하면 이전 코드는 즉시 무효화됩니다." : "이전 초대 코드는 사용할 수 없습니다."}</p><button type="button" className="secondary-button" disabled={busy} onClick={rotateCode}><RefreshCw size={15} />{busy ? "발급 중..." : "새 코드 발급"}</button></div>}
           </> : <p className="team-card-note">초대 권한이 있는 팀원만 코드를 확인하고 공유할 수 있습니다. 권한은 방장에게 요청하세요.</p>}
         </section>
-        <section className="surface-card danger-card"><div className="section-head"><div><span className="eyebrow">TEAM ACCOUNT</span><h2>{team.role === "OWNER" ? "팀 삭제" : "팀 탈퇴"}</h2></div></div><p>{team.role === "OWNER" ? "팀을 삭제하면 일정, 사진, 댓글도 함께 삭제됩니다. 이 작업은 되돌릴 수 없어요." : "탈퇴하면 이 팀의 일정, 사진, 댓글에 더 이상 접근할 수 없습니다."}</p><button type="button" className="danger-button" disabled={busy} onClick={leaveOrDelete}>{team.role === "OWNER" ? <Trash2 size={16} /> : <DoorOpen size={16} />}{busy ? "처리 중..." : team.role === "OWNER" ? "팀 삭제하기" : "팀에서 탈퇴하기"}</button></section>
+        <section className="surface-card danger-card"><div className="section-head"><div><span className="eyebrow">TEAM ACCOUNT</span><h2>{team.role === "OWNER" ? "팀 삭제" : "팀 탈퇴"}</h2></div></div><p>{team.role === "OWNER" ? "팀을 삭제하면 일정, 사진, 댓글도 함께 삭제됩니다. 이 작업은 되돌릴 수 없어요. 팀을 남기고 떠나려면 팀원 목록의 왕관 버튼으로 방장을 먼저 넘겨주세요." : "탈퇴하면 이 팀의 일정, 사진, 댓글에 더 이상 접근할 수 없습니다."}</p><button type="button" className="danger-button" disabled={busy} onClick={leaveOrDelete}>{team.role === "OWNER" ? <Trash2 size={16} /> : <DoorOpen size={16} />}{busy ? "처리 중..." : team.role === "OWNER" ? "팀 삭제하기" : "팀에서 탈퇴하기"}</button></section>
       </div>
     </div>
   </div>;

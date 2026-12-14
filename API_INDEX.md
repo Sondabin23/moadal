@@ -6,6 +6,7 @@
 |---|---|---|
 | GET | `/api/health` | [route.ts](web/app/api/health/route.ts) |
 | GET, POST | `/api/internal/reminders` (예약 실행 전용, `CRON_SECRET` 필요) | [route.ts](web/app/api/internal/reminders/route.ts) |
+| GET, POST | `/api/internal/storage-cleanup` (예약 실행 전용, `CRON_SECRET` 필요) | [route.ts](web/app/api/internal/storage-cleanup/route.ts) |
 | GET | `/api/v1/admin/login-lockouts` | [route.ts](web/app/api/v1/admin/login-lockouts/route.ts) |
 | GET | `/api/v1/admin/overview` | [route.ts](web/app/api/v1/admin/overview/route.ts) |
 | POST | `/api/v1/admin/users/[userId]/status` | [route.ts](web/app/api/v1/admin/users/%5BuserId%5D/status/route.ts) |
@@ -39,6 +40,7 @@
 | GET, DELETE | `/api/v1/teams/[teamId]` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/route.ts) |
 | GET, POST | `/api/v1/teams/[teamId]/events` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/events/route.ts) |
 | GET, PATCH, DELETE | `/api/v1/teams/[teamId]/events/[eventId]` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/events/%5BeventId%5D/route.ts) |
+| GET, PUT | `/api/v1/teams/[teamId]/events/[eventId]/rsvp` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/events/%5BeventId%5D/rsvp/route.ts) |
 | GET | `/api/v1/teams/[teamId]/home` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/home/route.ts) |
 | POST | `/api/v1/teams/[teamId]/invite-code` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/invite-code/route.ts) |
 | GET | `/api/v1/teams/[teamId]/join-requests` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/join-requests/route.ts) |
@@ -48,6 +50,7 @@
 | GET | `/api/v1/teams/[teamId]/memories` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/memories/route.ts) |
 | GET | `/api/v1/teams/[teamId]/members` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/members/route.ts) |
 | PATCH | `/api/v1/teams/[teamId]/members/[userId]/invite-permission` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/members/%5BuserId%5D/invite-permission/route.ts) |
+| POST | `/api/v1/teams/[teamId]/members/[userId]/owner` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/members/%5BuserId%5D/owner/route.ts) |
 | PATCH | `/api/v1/teams/[teamId]/my-nickname` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/my-nickname/route.ts) |
 | GET, POST | `/api/v1/teams/[teamId]/photos` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/photos/route.ts) |
 | GET, DELETE | `/api/v1/teams/[teamId]/photos/[photoId]` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/photos/%5BphotoId%5D/route.ts) |

@@ -252,10 +252,23 @@ export function expiredSessionCookie(request: Request): string {
   return `${COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${new URL(request.url).protocol === "https:" ? "; Secure" : ""}`;
 }
 
+let timingHash: Promise<string> | null = null;
+
+/**
+ * Check the password even when no account matches, against a fixed Argon2id hash,
+ * so the response time does not reveal whether an identifier exists.
+ */
+async function passwordMatches(user: User | null, password: string): Promise<boolean> {
+  if (user) return verifyPassword(password, user.passwordHash);
+  timingHash ??= hashPassword(crypto.randomUUID());
+  await verifyPassword(password, await timingHash);
+  return false;
+}
+
 export async function findLoginUser(identifier: string, password: string): Promise<User | null> {
   const db = getDb();
   const user = await findPasswordAccount(identifier);
-  if (!user || !(await verifyPassword(password, user.passwordHash))) return null;
+  if (!(await passwordMatches(user, password)) || !user) return null;
   if (user.suspendedAt !== null) throw new HttpError(403, "사용할 수 없는 계정입니다.");
   if (!isVerificationComplete(user)) throw new HttpError(403, "계정 인증을 완료해주세요.");
   if (!user.passwordHash.startsWith("$argon2id$")) {
@@ -271,7 +284,7 @@ export async function findLoginUser(identifier: string, password: string): Promi
 export async function findPendingVerificationUser(identifier: string, password: string): Promise<User | null> {
   if (isReservedAdminUsername(identifier)) return null;
   const user = await findPasswordAccount(identifier);
-  if (!user || !(await verifyPassword(password, user.passwordHash))) return null;
+  if (!(await passwordMatches(user, password)) || !user) return null;
   if (user.suspendedAt !== null) return null;
   return isVerificationComplete(user) ? null : user;
 }

@@ -3,20 +3,8 @@ import { getDb } from "@/db";
 import { calendarEvents, comments, loginAttempts, photos, teamMembers, teams, users } from "@/db/schema";
 import type { User } from "./auth";
 import { HttpError } from "./http";
-import { imageStorage } from "./storage";
+import { purgeStoredObjects, queueStorageDeletion } from "./storage-cleanup";
 import { makeInviteCode } from "./team-service";
-
-async function deletePhotoBatch(keys: string[]): Promise<void> {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      await imageStorage.deleteMany(keys);
-      return;
-    } catch (error) {
-      if (attempt === 2) throw error;
-      await new Promise(resolve => setTimeout(resolve, 200 * (attempt + 1)));
-    }
-  }
-}
 
 /** Remove a member's account and authored team content in one database transaction. */
 export async function deleteAccount(user: User): Promise<void> {
@@ -31,7 +19,7 @@ export async function deleteAccount(user: User): Promise<void> {
     const ownedTeams = await tx.select({ id: teams.id }).from(teams)
       .where(eq(teams.ownerId, user.id)).limit(1);
     if (ownedTeams.length) {
-      throw new HttpError(409, "소유한 팀이 있습니다. 팀 관리에서 팀을 먼저 삭제한 뒤 탈퇴해주세요.");
+      throw new HttpError(409, "소유한 팀이 있습니다. 팀 관리에서 방장을 다른 팀원에게 넘기거나 팀을 삭제한 뒤 탈퇴해주세요.");
     }
 
     const memberships = await tx.select({ teamId: teamMembers.teamId, canInvite: teamMembers.canInvite })
@@ -45,6 +33,8 @@ export async function deleteAccount(user: User): Promise<void> {
 
     const photoPaths = await tx.select({ filePath: photos.filePath, thumbnailPath: photos.thumbnailPath })
       .from(photos).where(eq(photos.userId, user.id));
+    const paths = photoPaths.flatMap(({ filePath, thumbnailPath }) => [filePath, thumbnailPath]);
+    await queueStorageDeletion(tx, paths);
     await tx.delete(comments).where(eq(comments.userId, user.id));
     await tx.delete(photos).where(eq(photos.userId, user.id));
     await tx.delete(calendarEvents).where(eq(calendarEvents.userId, user.id));
@@ -53,14 +43,10 @@ export async function deleteAccount(user: User): Promise<void> {
       .where(and(eq(users.id, user.id), eq(users.passwordHash, user.passwordHash)))
       .returning({ id: users.id });
     if (!removed.length) throw new HttpError(409, "계정 정보가 변경됐습니다. 다시 로그인해주세요.");
-    return photoPaths;
+    return paths;
   });
 
-  // Database rows disappear first, so a storage failure cannot leave a visible broken photo.
-  const paths = [...new Set(deletedPhotos.flatMap(({ filePath, thumbnailPath }) => [filePath, thumbnailPath]))];
-  const batches = Array.from({ length: Math.ceil(paths.length / 1000) }, (_, index) => paths.slice(index * 1000, (index + 1) * 1000));
-  const cleanup = await Promise.allSettled(batches.map(deletePhotoBatch));
-  for (let index = 0; index < cleanup.length; index++) {
-    if (cleanup[index].status === "rejected") console.error("Account photo cleanup failed", { batch: index, count: batches[index].length });
-  }
+  // Rows are gone and the objects are queued, so a Storage failure here is retried
+  // by the scheduled cleanup instead of leaving orphaned files.
+  await purgeStoredObjects(deletedPhotos);
 }

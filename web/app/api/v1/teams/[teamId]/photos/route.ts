@@ -1,4 +1,4 @@
-import { listEventPhotos, listPhotos, parseCalendarDate, parseEventId, parsePhotoCalendarRange, parsePhotoRange, uploadPhotos } from "@/lib/server/album";
+import { listAlbumPage, listEventPhotos, listPhotos, parseCalendarDate, parseEventId, parsePhotoCalendarRange, parsePhotoRange, uploadPhotos } from "@/lib/server/album";
 import { assertSameOrigin, errorResponse, HttpError, readImageForm } from "@/lib/server/http";
 import { requireTeamMember } from "@/lib/server/permissions";
 
@@ -16,6 +16,10 @@ export async function GET(request: Request, context: Context): Promise<Response>
         throw new HttpError(400, "일정별 사진 조회에는 날짜 조건을 함께 사용할 수 없습니다.");
       }
       return Response.json({ photos: await listEventPhotos(teamId, eventId) });
+    }
+    // ALB-PAGE: with no date filter the album is paged (60 per page, ?cursor= for more).
+    if (!["from", "to", "day", "calendarFrom", "calendarTo"].some(key => query.has(key))) {
+      return Response.json(await listAlbumPage(teamId, query.get("cursor")));
     }
     const range = parsePhotoRange(query.get("from"), query.get("to"));
     const calendarDay = parseCalendarDate(query.get("day"));

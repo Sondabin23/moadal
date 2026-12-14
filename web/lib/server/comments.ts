@@ -150,10 +150,11 @@ export async function updateComment(
   return commentView({ ...current, content, updatedAt }, authorNickname);
 }
 
-export async function deleteComment(teamId: string, commentId: string, userId: string): Promise<void> {
+/** The author, or the team owner moderating the team, deletes a comment. */
+export async function deleteComment(teamId: string, commentId: string, userId: string, isTeamOwner = false): Promise<void> {
   const current = await getCommentRecord(commentId);
   if (current.teamId !== teamId) throw new HttpError(404, "댓글을 찾을 수 없습니다.");
-  if (current.userId !== userId) throw new HttpError(403, "본인의 댓글만 삭제할 수 있습니다.");
+  if (current.userId !== userId && !isTeamOwner) throw new HttpError(403, "본인의 댓글만 삭제할 수 있습니다.");
   await getDb().delete(comments)
-    .where(and(eq(comments.id, commentId), eq(comments.teamId, teamId), eq(comments.userId, userId)));
+    .where(and(eq(comments.id, commentId), eq(comments.teamId, teamId), isTeamOwner ? undefined : eq(comments.userId, userId)));
 }

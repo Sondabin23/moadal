@@ -39,8 +39,8 @@ export async function DELETE(request: Request, context: Context): Promise<Respon
     await requireUser();
     const { commentId } = await context.params;
     const stored = await getCommentRecord(commentId);
-    const { user } = await requireCommentTeamMember(stored.teamId);
-    await deleteComment(stored.teamId, commentId, user.id);
+    const { user, membership } = await requireCommentTeamMember(stored.teamId);
+    await deleteComment(stored.teamId, commentId, user.id, membership.role === "OWNER");
     return Response.json({ success: true });
   } catch (error) {
     return errorResponse(error);

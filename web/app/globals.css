@@ -401,9 +401,11 @@
 .calendar-filter-toggle:focus-visible{outline:2px solid #6da881;outline-offset:2px}
 .calendar-page .calendar-search{margin:0 0 12px;padding:10px}
 .calendar-page .calendar-search[hidden]{display:none}
-.calendar-week .day-cell{position:relative;box-sizing:border-box;height:calc(120px + var(--week-bar-space));min-height:0;overflow:hidden;gap:3px;padding:6px}
-.calendar-week .day-events{display:grid;align-content:start;min-width:0;min-height:0;flex:1 1 0;gap:4px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#9fbea6 transparent}
+.calendar-week .day-cell{position:relative;box-sizing:border-box;height:calc(120px + var(--week-cell-bar-reserve,28px));min-height:0;overflow:hidden;gap:3px;padding:6px}
+.calendar-week .day-events{display:grid;align-content:start;grid-auto-rows:max-content;min-width:0;min-height:0;flex:1 1 0;gap:4px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#9fbea6 transparent}
 .calendar-week .day-events .day-event{min-width:0}
+/* Every week keeps the same height: one lane of multi-day bars is reserved, and further
+   lanes take room from the day list, which scrolls (QA UI-PC-01, UI-PC-04). */
 .calendar-week .day-cell.has-photo .day-events{max-width:calc(100% - min(72px, 42%) - 8px)}
 .calendar-day-photos{position:absolute;right:6px;bottom:5px;width:min(72px,42%);height:54px;margin:0;pointer-events:none}
 .calendar-day-photos img{height:100%;border-radius:6px}
@@ -412,7 +414,7 @@
   .calendar-page .calendar-toolbar{margin-bottom:8px}
   .calendar-tools-row{margin-bottom:9px}
   .calendar-filter-toggle{min-height:29px;padding:0 7px;font-size:10px}
-  .calendar-week .day-cell{height:calc(74px + var(--week-bar-space));padding:3px;gap:2px}
+  .calendar-week .day-cell{height:calc(74px + var(--week-cell-bar-reserve,20px));padding:3px;gap:2px}
   .calendar-week .day-events{gap:3px}
   .calendar-week .day-cell.has-photo .day-events{max-width:calc(100% - min(27px, 54%) - 4px)}
   .calendar-day-photos{right:2px;bottom:2px;width:min(27px,54%);height:26px}
@@ -454,3 +456,22 @@
 .memory-photos img{width:100%;height:100%;object-fit:cover}
 .memory-more{color:#6f8a76;font-size:12px;font-weight:750}
 @media(max-width:640px){.memory-photos{grid-template-columns:repeat(3,minmax(0,1fr))}.memory-events small{display:none}}
+.album-more{grid-column:1/-1;display:flex;justify-content:center;padding:10px 0 4px}
+.member-actions{display:flex;align-items:center;gap:6px;flex-shrink:0}.member-owner-button{width:34px;height:34px}
+.event-rsvp{display:grid;gap:10px;margin:0 0 20px;padding:12px;border:1px solid #e3ebe5;border-radius:14px;background:#fbfdfb}
+.event-rsvp-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
+.event-rsvp-head h4{display:flex;align-items:center;gap:6px;margin:0;font-size:14px;color:#2f5a3e}
+.event-rsvp-head small{color:#6b7a70;font-size:12px}
+.event-rsvp-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.event-rsvp-option{display:flex;align-items:center;justify-content:center;gap:5px;min-height:38px;padding:6px 8px;border:1px solid #d7e2da;border-radius:10px;background:#fff;color:#33463a;font-size:13px;font-weight:600;cursor:pointer}
+.event-rsvp-option span{min-width:18px;padding:0 5px;border-radius:999px;background:#eef3ef;font-size:11px}
+.event-rsvp-option:disabled{opacity:.6;cursor:default}
+.event-rsvp-option.is-selected.event-rsvp-yes{border-color:#3c8a57;background:#e8f5ec;color:#22653a}
+.event-rsvp-option.is-selected.event-rsvp-maybe{border-color:#c99a3a;background:#fbf3e2;color:#7d5a12}
+.event-rsvp-option.is-selected.event-rsvp-no{border-color:#c06a6a;background:#fbecec;color:#8a3434}
+.event-rsvp-list{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none;font-size:12px}
+.event-rsvp-list li{padding:3px 8px;border-radius:999px;background:#eef3ef;color:#33463a}
+.event-rsvp-list li span{margin-left:3px;color:#6b7a70}
+.event-rsvp-list li.event-rsvp-no{background:#f6eeee}
+.event-rsvp-list li.event-rsvp-maybe{background:#f8f3e8}
+.event-rsvp-error{margin:0;color:#a04040;font-size:13px}

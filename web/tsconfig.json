@@ -41,7 +41,6 @@
     "node_modules",
     "examples",
     "mobile",
-    "build",
-    "cloudflare-env.d.ts"
+    "build"
   ]
 }

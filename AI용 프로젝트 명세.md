@@ -19,16 +19,17 @@
 | 기능 | 구현 동작 및 검증 기준 | 주요 구현 파일 |
 |---|---|---|
 | 가입·로그인 | 기본 가입은 아이디와 비밀번호 두 번을 받는다. 서버가 입력 일치 여부, 아이디 예약어와 유출 비밀번호를 검사한다. 이메일·SMS·PASS는 각각 별도 인증 흐름과 제공자 설정을 갖는다. Google·Kakao는 기능 플래그와 제공자 설정에 따라 노출된다. | `Auth.tsx`, `auth-service.ts`, `password-policy.ts`, `email-verification.ts`, `identity-providers.ts`, `oauth.ts` |
-| 프로필·탈퇴 | 닉네임 및 비밀번호 변경을 지원한다. 일반 회원 탈퇴 시 사용자가 작성한 일정·사진·댓글과 계정을 정리한다. 팀 소유자는 먼저 소유 팀을 삭제해야 하며 관리자의 직접 탈퇴는 거부한다. DB 트랜잭션 후 Storage 삭제를 재시도하므로 최종 실패 시 비공개 객체가 남을 수 있다. | `ProfileView.tsx`, `app/api/v1/users/me/`, `account-deletion.ts` |
+| 프로필·탈퇴 | 닉네임 및 비밀번호 변경을 지원한다. 일반 회원 탈퇴 시 사용자가 작성한 일정·사진·댓글과 계정을 정리한다. 팀 소유자는 먼저 방장을 넘기거나 소유 팀을 삭제해야 하며 관리자의 직접 탈퇴는 거부한다. 사진 파일은 DB 트랜잭션 안에서 삭제 대기열(`storage_deletions`)에 넣고 커밋 후 지운다. 실패한 파일은 예약 정리 작업이 다시 지운다. | `ProfileView.tsx`, `app/api/v1/users/me/`, `account-deletion.ts` |
 | 팀 생성·전환·홈 | 팀을 만들면 생성자는 방장(OWNER)이 된다. 소속 팀을 선택하면 홈에서 해당 팀의 예정 일정과 최근 사진을 본다. 팀 안에서 쓰는 닉네임을 따로 설정할 수 있다. | `TeamStart.tsx`, `TeamView.tsx`, `HomeView.tsx`, `team-service.ts`, `home.ts` |
-| 팀 초대·승인 | 코드를 입력하거나 초대 링크를 열어 참여를 요청한다. 대기 단계에는 팀원 권한이 없다. 방장이 승인해야 멤버십이 생기며 거절도 가능하다. 방장만 초대 권한을 부여·회수하거나 코드를 재발급한다. 초대 권한을 받은 팀원은 코드를 공유할 수 있다. | `InviteDialog.tsx`, `team-service.ts`, `join-requests.ts`, `permissions.ts` |
-| 캘린더·일정 | 같은 날 복수 일정, 종일·시간 지정, 기간 일정, 검색·수정·삭제를 제공한다. 작성자만 자기 일정을 수정·삭제한다. 여러 날 일정은 주 경계에서 나눠 가로 막대에 배치한다. 일반은 초록, 모임은 살구, 여행은 파랑, 기념일은 분홍, 기타는 보라로 표시한다. 제목 최대 120자, 본문 최대 5,000자다. | `CalendarView.tsx`, `lib/calendar-options.ts`, `calendar.ts`, `calendar-validation.ts`, `calendar-repository.ts` |
+| 팀 초대·승인 | 코드를 입력하거나 초대 링크를 열어 참여를 요청한다. 대기 단계에는 팀원 권한이 없다. 방장이 승인해야 멤버십이 생기며 거절도 가능하다. 방장만 초대 권한을 부여·회수하거나 코드를 재발급한다. 초대 권한을 받은 팀원은 코드를 공유할 수 있다. 방장은 다른 팀원에게 방장을 넘길 수 있고(한 트랜잭션에서 팀 소유자와 두 사람의 역할을 바꾼다), 넘긴 사람은 초대 권한이 있는 팀원으로 남는다. 방장은 탈퇴할 수 없으므로 떠나려면 먼저 방장을 넘긴다. | `InviteDialog.tsx`, `team-service.ts`, `join-requests.ts`, `permissions.ts` |
+| 캘린더·일정 | 같은 날 복수 일정, 종일·시간 지정, 기간 일정, 검색·수정·삭제를 제공한다. 작성자만 자기 일정을 수정한다. 삭제는 작성자와 방장이 할 수 있다. 여러 날 일정은 주 경계에서 나눠 가로 막대에 배치한다. 일반은 초록, 모임은 살구, 여행은 파랑, 기념일은 분홍, 기타는 보라로 표시한다. 제목 최대 120자, 본문 최대 5,000자다. | `CalendarView.tsx`, `lib/calendar-options.ts`, `calendar.ts`, `calendar-validation.ts`, `calendar-repository.ts` |
 | 날짜 상세·대표 사진 | 날짜를 누르면 위쪽 사진과 아래쪽 일정 목록을 함께 본다. 선택한 날짜에서 일정·사진을 추가한다. 날짜별 대표 사진을 지정하면 기존 지정을 해제한 뒤 새 사진을 달력에 반영한다. 날짜 칸에 일정과 사진이 몰릴 때의 표시 문제는 6절을 참고한다. | `CalendarView.tsx`, `album.ts`, `drizzle-postgres/0005_calendar_photo_cover.sql` |
-| 앨범·댓글 | 사진 목록·상세·축소본과 업로드·삭제를 제공한다. 사진 상세에서 댓글을 작성하고 본인 댓글을 수정·삭제할 수 있다. HEIC/HEIF를 포함한 입력은 클라이언트에서 변환을 시도한다. 형식·크기·픽셀 검사를 통과해야 저장된다. | `AlbumView.tsx`, `lib/client/photo-upload.ts`, `album.ts`, `comments.ts` |
+| 앨범·댓글 | 사진 목록·상세·축소본과 업로드·삭제를 제공한다. 앨범 목록은 60장씩 나눠 불러오며(커서 방식), 아래로 스크롤하면 다음 장을 이어 받는다. 사진 상세에서 댓글을 작성하고 본인 댓글을 수정·삭제할 수 있다. 방장은 팀원의 사진과 댓글도 삭제할 수 있지만 수정할 수는 없다. HEIC/HEIF를 포함한 입력은 클라이언트에서 변환을 시도한다. 형식·크기·픽셀 검사를 통과해야 저장된다. | `AlbumView.tsx`, `lib/client/photo-upload.ts`, `album.ts`, `comments.ts` |
 | 알림 | 일정 시작 시각 또는 10·30분 전 알림, 종료 알림을 설정할 수 있다. 팀 구성원이 알림함을 조회하면 대상 알림을 생성·조회하고 읽음 표시를 저장한다. 최신 50건을 반환한다. 브라우저 푸시는 예약 실행 경로(`/api/internal/reminders`, `vercel.json`의 `event-reminders`)가 15분마다 알림을 만들고 전송한다. 서비스 워커, 구독 권한, VAPID, `CRON_SECRET`이 필요하다. 반복 일정은 회차마다 알림을 만든다. | `NotificationCenter.tsx`, `notifications.ts`, `app/api/internal/reminders/route.ts`, `vercel.json`, `lib/client/push-subscription.ts`, `public/push-sw.js` |
 | 일정별 사진 | 사진을 특정 일정(여행·모임 등)에 연결한다. 일정 상세에서 사진을 바로 올리거나, 그날 내가 올린 사진을 연결·해제한다. 연결 변경은 업로더만 할 수 있고, 일정을 삭제해도 사진은 남고 연결만 해제된다. | `EventPhotos.tsx`, `album.ts`, `photos/[photoId]/event` 라우트, `drizzle-postgres/0006_photo_event_link.sql` |
 | 지난 오늘의 추억 | 홈에서 예전 해의 같은 월·일에 올린 사진과 반복이 아닌 일정을 연도별로 보여준다. 2월 28일(평년)에는 2월 29일 기록도 포함한다. 내용이 없으면 카드를 숨긴다. | `HomeView.tsx`, `memories.ts`, `teams/[teamId]/memories` 라우트 |
 | 반복 일정 | 매주·매월·매년 반복을 지원한다. 한 행이 반복 전체를 나타내며, 조회 기간 안의 회차를 서버가 펼쳐 반환한다. 해당 날짜가 없는 달(31일, 2월 29일)은 건너뛴다. 수정·삭제는 반복 전체에 적용되며, 한 회차의 기간은 반복 간격보다 짧아야 한다. | `CalendarView.tsx`, `recurrence.ts`, `calendar.ts`, `calendar-validation.ts`, `drizzle-postgres/0007_event_recurrence.sql` |
+| 참석 여부 | 모임·여행 일정 상세에서 팀원마다 참석·미정·불참을 고르고, 응답 수와 응답자를 본다. 같은 버튼을 다시 누르면 응답을 지운다. 반복 일정은 회차마다 따로 응답한다. 현재 팀원의 응답만 집계하고, 일정을 지우면 응답도 함께 지워진다. | `EventRsvp.tsx`, `rsvp.ts`, `events/[eventId]/rsvp` 라우트, `drizzle-postgres/0009_event_rsvps.sql` |
 | 공지·관리자 | 공지 작성·수정·삭제는 서비스 관리자 권한이 필요하다. 목록은 5건 단위, 제목은 120자 이내다. 본문의 5,000자 제한은 없으며 요청 한도는 1 MiB다. 관리자 화면에서 사용자 정지 상태, 로그인 차단 기록, 공지와 최근 관리 작업을 확인한다. 긴 목록은 더보기로 펼친다. | `AnnouncementsView.tsx`, `AdminView.tsx`, `announcements.ts`, `admin.ts`, `login-throttle.ts` |
 
 화면 파일은 `components/moadal/`, 표에 디렉터리 없이 표기한 서버 파일은 `lib/server/` 아래에 있다.
@@ -40,11 +41,11 @@
 | 사용자·세션 | users, sessions, login_attempts, signup_attempts | 계정 상태, 해시, 세션 만료, 차단 기준을 인증 서비스와 대조한다. |
 | 본인 확인·간편 로그인 | email_verification_tokens, verification_sessions, sms_challenges, pass_challenges, oauth_accounts, oauth_flows | 가입 수단별 세션, 토큰 사용·만료, 외부 제공자 식별자를 구분한다. |
 | 팀 | teams, team_members, team_join_requests | 팀 소유자·소속·초대 권한·참여 요청 상태가 일치하는지 확인한다. |
-| 일정·알림 | calendar_events, notifications, push_subscriptions | 기간·시간대, 팀별 수신 범위, 수정 후 미래 알림 처리, 알림 중복을 확인한다. |
-| 사진·댓글 | photos, comments | 날짜와 대표 여부, 원본·축소본 경로, 사진 소속 팀과 댓글 작성자를 확인한다. |
+| 일정·알림 | calendar_events, event_rsvps, notifications, push_subscriptions | 기간·시간대, 팀별 수신 범위, 수정 후 미래 알림 처리, 알림 중복을 확인한다. |
+| 사진·댓글 | photos, comments, storage_deletions | 날짜와 대표 여부, 원본·축소본 경로, 사진 소속 팀과 댓글 작성자를 확인한다. |
 | 운영 | announcements, admin_actions | 공지 변경 및 사용자 관리 권한과 작업 기록을 확인한다. |
 
-`db/schema.ts`에 열·외래 키·인덱스가 있다. `drizzle-postgres/0000`부터 `0007`까지는 스키마 생성, 브라우저 역할 차단, 비공개 버킷, 서버 역할, 차단 기록, 날짜별 대표 사진, 사진-일정 연결, 반복 일정 순으로 이어진다. 서버 역할 생성 SQL은 NOLOGIN 역할을 만들므로 실제 접속 자격 발급은 별도 운영 절차다. SQL에는 운영 DB 덤프가 들어 있지 않다.
+`db/schema.ts`에 열·외래 키·인덱스가 있다. `drizzle-postgres/0000`부터 `0009`까지는 스키마 생성, 브라우저 역할 차단, 비공개 버킷, 서버 역할, 차단 기록, 날짜별 대표 사진, 사진-일정 연결, 반복 일정, 사진 파일 삭제 대기열, 참석 여부 순으로 이어진다. 서버 역할 생성 SQL은 NOLOGIN 역할을 만들므로 실제 접속 자격 발급은 별도 운영 절차다. SQL에는 운영 DB 덤프가 들어 있지 않다.
 
 ## 4. 권한·오류·자원 한도
 

@@ -19,6 +19,7 @@ const password = randomBytes(18).toString("hex");
 const cronSecret = randomBytes(24).toString("hex");
 const records = [];
 const photosInStorage = new Map();
+let failStorageDeletes = false;
 
 async function check(id, fn) {
   try {
@@ -79,6 +80,7 @@ async function handleStorage(request, reply) {
     return json(200, { Key: "qa-photos/" + key });
   }
   if (method === "DELETE" && pathname === bucketPath) {
+    if (failStorageDeletes) return json(503, { statusCode: "503", message: "Fixture outage" });
     const { prefixes } = JSON.parse(Buffer.concat(await Array.fromAsync(request)).toString());
     for (const prefix of prefixes) photosInStorage.delete(prefix);
     return json(200, []);
@@ -106,7 +108,7 @@ try {
   await db.exec("CREATE ROLE anon; CREATE ROLE authenticated;");
   for (const file of ["0000_left_leader.sql", "0001_private_access.sql", "0003_app_role.sql",
     "0004_login_lockout_visibility.sql", "0005_calendar_photo_cover.sql", "0006_photo_event_link.sql",
-    "0007_event_recurrence.sql"]) {
+    "0007_event_recurrence.sql", "0008_storage_deletions.sql", "0009_event_rsvps.sql"]) {
     await db.exec(await readFile(join(root, "drizzle-postgres", file), "utf8"));
   }
   await socket.start();
@@ -192,6 +194,10 @@ try {
       const { payload, response } = await api("/");
       assert.match(payload.toString(), /모아달|MOADAL/);
       assert.equal(response.headers.get("x-frame-options"), "DENY");
+      const csp = response.headers.get("content-security-policy") || "";
+      assert.match(csp, /frame-ancestors 'none'/);
+      assert.match(csp, /object-src 'none'/);
+      assert.match(csp, /script-src 'self'[^;]*https:\/\/cdn\.portone\.io/);
       await api("/api/health");
       return "homepage, DB and Storage readiness";
     });
@@ -452,6 +458,123 @@ try {
       assert.ok((await api("/notifications", { person: member })).payload.notifications.some(x => x.eventId === id));
       await mutation(teamPath() + "/events/" + id, owner, "DELETE");
       return "scheduled run creates one reminder per member for the current occurrence, idempotently";
+    });
+    await check("ALB-PAGE-01", async () => {
+      const base = teamPath() + "/photos";
+      const ids = Array.from({ length: 65 }, (_, index) => `qa-page-${String(index).padStart(3, "0")}`);
+      for (const [index, id] of ids.entries()) {
+        await db.query(`insert into moadal_private.photos (id, team_id, user_id, file_path, thumbnail_path, file_size, file_type, is_calendar_cover, created_at)
+          values ($1, $2, $3, $4, $5, 100, 'image/webp', false, $6)`, [id, team.id, owner.id, `qa/${id}.webp`, `qa/${id}-t.webp`, 1_000 + Math.floor(index / 2)]);
+      }
+      const first = (await api(base, { person: member })).payload;
+      assert.equal(first.photos.length, 60);
+      assert.ok(first.nextCursor, "first page has a cursor");
+      const second = (await api(base + "?cursor=" + encodeURIComponent(first.nextCursor), { person: member })).payload;
+      const all = [...first.photos, ...second.photos].map(x => x.id);
+      assert.equal(new Set(all).size, all.length, "pages do not overlap");
+      assert.equal(all.length, first.total);
+      assert.equal(second.nextCursor, null);
+      assert.ok(ids.every(id => all.includes(id)), "every seeded photo appears exactly once");
+      await api(base + "?cursor=not-a-cursor", { person: member, status: 400 });
+      await db.query("delete from moadal_private.photos where id like 'qa-page-%'");
+      return `${first.photos.length}+${second.photos.length} photos across two pages, no duplicates`;
+    });
+    await check("STOR-01", async () => {
+      const cleanup = async (authorization, status = 200) => {
+        const response = await fetch(origin + "/api/internal/storage-cleanup", {
+          method: "POST", headers: authorization ? { Authorization: authorization } : {}, signal: AbortSignal.timeout(90_000),
+        });
+        assert.equal(response.status, status, `storage cleanup: expected ${status}, received ${response.status}`);
+        return response.json();
+      };
+      await cleanup(undefined, 401);
+      const doomed = (await mutation(teamPath() + "/photos", owner, "POST", photoForm(), 201)).payload.photos[0];
+      const { rows: [doomedRow] } = await db.query("select file_path, thumbnail_path from moadal_private.photos where id=$1", [doomed.id]);
+      const objects = new Set([doomedRow.file_path, doomedRow.thumbnail_path]).size;
+      const stored = photosInStorage.size;
+      failStorageDeletes = true;
+      try {
+        await mutation(teamPath() + "/photos/" + doomed.id, owner, "DELETE");
+      } finally { failStorageDeletes = false; }
+      await api(teamPath() + "/photos/" + doomed.id, { person: owner, status: 404 });
+      assert.equal(photosInStorage.size, stored, "outage keeps the objects");
+      const queued = (await db.query("select path, attempts from moadal_private.storage_deletions")).rows;
+      assert.equal(queued.length, objects, `${objects} queued objects, received ${queued.length}`);
+      assert.ok(queued.every(row => row.attempts === 1));
+      await db.query("update moadal_private.storage_deletions set next_attempt_at = 0");
+      const result = await cleanup(`Bearer ${cronSecret}`);
+      assert.equal(result.deleted, objects);
+      assert.equal(result.pending, 0);
+      assert.equal(photosInStorage.size, stored - objects, "scheduled cleanup removed the orphaned objects");
+      return "failed Storage delete is queued and the scheduled cleanup removes it";
+    });
+    await check("OWN-MOD-01", async () => {
+      const events = teamPath() + "/events";
+      const memberEvent = (await mutation(events, member, "POST", eventBody("팀원 일정"), 201)).payload.event;
+      const ownerEvent = (await mutation(events, owner, "POST", eventBody("방장 일정"), 201)).payload.event;
+      await mutation(events + "/" + ownerEvent.id, member, "DELETE", undefined, 403);
+      await mutation(events + "/" + memberEvent.id, owner, "PATCH", { title: "방장이 수정" }, 403);
+      await mutation(events + "/" + memberEvent.id, owner, "DELETE");
+      await api(events + "/" + memberEvent.id, { person: member, status: 404 });
+      await mutation(events + "/" + ownerEvent.id, owner, "DELETE");
+      const memberPhoto = (await mutation(teamPath() + "/photos", member, "POST", photoForm(), 201)).payload.photos[0];
+      const comment = (await mutation(teamPath() + "/photos/" + photo.id + "/comments", member, "POST", { content: "팀원 댓글" }, 201)).payload.comment;
+      const ownerComment = (await mutation(teamPath() + "/photos/" + photo.id + "/comments", owner, "POST", { content: "방장 댓글" }, 201)).payload.comment;
+      await mutation("/comments/" + ownerComment.id, member, "DELETE", undefined, 403);
+      await mutation("/comments/" + comment.id, owner, "PATCH", { content: "수정 시도" }, 403);
+      await mutation("/comments/" + comment.id, owner, "DELETE");
+      await mutation("/comments/" + ownerComment.id, owner, "DELETE");
+      await mutation(teamPath() + "/photos/" + memberPhoto.id, owner, "DELETE");
+      await api(teamPath() + "/photos/" + memberPhoto.id, { person: member, status: 404 });
+      return "owner deletes members' events, comments and photos but cannot edit them";
+    });
+    await check("RSVP-01", async () => {
+      const events = teamPath() + "/events";
+      const meeting = (await mutation(events, owner, "POST", eventBody("QA 모임", { category: "meeting" }), 201)).payload.event;
+      const path = events + "/" + meeting.id + "/rsvp";
+      assert.equal((await api(path, { person: member })).payload.mine, null);
+      await mutation(path, member, "PUT", { status: "yes" });
+      const maybe = (await mutation(path, owner, "PUT", { status: "maybe" })).payload;
+      assert.deepEqual(maybe.counts, { yes: 1, no: 0, maybe: 1 });
+      assert.equal(maybe.mine, "maybe");
+      assert.equal(maybe.memberCount, 2);
+      assert.equal((await mutation(path, member, "PUT", { status: "no" })).payload.counts.no, 1);
+      assert.equal((await mutation(path, member, "PUT", { status: null })).payload.mine, null);
+      await mutation(path, member, "PUT", { status: "going" }, 400);
+      await api(path, { person: outsider, status: 403 });
+      await mutation(path, outsider, "PUT", { status: "yes" }, 403);
+      const weekly = (await mutation(events, owner, "POST", eventBody("QA 매주 RSVP", {
+        category: "meeting", startAt: `${month}-01`, endAt: `${month}-01`, recurrence: "weekly",
+      }), 201)).payload.event;
+      const occurrences = (await api(events + `?month=${month}`, { person: member })).payload.events.filter(x => x.id === weekly.id);
+      const [firstAt, secondAt] = occurrences.slice(0, 2).map(x => Date.parse(x.startAt));
+      const weeklyPath = events + "/" + weekly.id + "/rsvp";
+      await mutation(weeklyPath, member, "PUT", { status: "yes", occurrenceAt: firstAt });
+      assert.equal((await api(weeklyPath + `?occurrence=${secondAt}`, { person: member })).payload.mine, null, "answers are per occurrence");
+      assert.equal((await api(weeklyPath + `?occurrence=${firstAt}`, { person: member })).payload.mine, "yes");
+      await mutation(weeklyPath, member, "PUT", { status: "yes", occurrenceAt: firstAt + 1 }, 400);
+      await mutation(events + "/" + weekly.id, owner, "DELETE");
+      await mutation(events + "/" + meeting.id, owner, "DELETE");
+      assert.equal((await db.query("select count(*)::int as n from moadal_private.event_rsvps")).rows[0].n, 0, "answers go with the event");
+      return "yes/no/maybe counts, per-occurrence answers, members only";
+    });
+    await check("TEAM-OWN-01", async () => {
+      await mutation(teamPath() + "/leave", owner, "POST", undefined, 403);
+      await mutation(teamPath() + `/members/${owner.id}/owner`, member, "POST", undefined, 403);
+      await mutation(teamPath() + `/members/${outsider.id}/owner`, owner, "POST", undefined, 404);
+      const handed = (await mutation(teamPath() + `/members/${member.id}/owner`, owner, "POST")).payload;
+      assert.equal(handed.team.role, "MEMBER");
+      assert.equal(handed.team.ownerId, member.id);
+      assert.equal(handed.members.find(x => x.userId === member.id).role, "OWNER");
+      assert.equal(handed.members.filter(x => x.role === "OWNER").length, 1);
+      await mutation(teamPath(), owner, "DELETE", undefined, 403);
+      await mutation(teamPath() + `/members/${member.id}/owner`, owner, "POST", undefined, 403);
+      const back = (await mutation(teamPath() + `/members/${owner.id}/owner`, member, "POST")).payload;
+      assert.equal(back.team.ownerId, owner.id);
+      assert.equal((await api("/teams", { person: owner })).payload.teams.find(x => x.id === team.id).role, "OWNER");
+      // The handover left the other member able to invite; revoke it (rotates the code) for later checks.
+      team = (await mutation(teamPath() + `/members/${member.id}/invite-permission`, owner, "PATCH", { canInvite: false })).payload.team;
+      return "owner hands over and gets it back; only the owner can hand over";
     });
     await check("ADMIN-01", async () => {
       await api("/admin/overview", { person: owner, status: 403 });
