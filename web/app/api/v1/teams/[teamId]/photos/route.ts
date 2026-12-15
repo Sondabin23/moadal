@@ -1,4 +1,4 @@
-import { listAlbumPage, listEventPhotos, listPhotos, parseCalendarDate, parseEventId, parsePhotoCalendarRange, parsePhotoRange, uploadPhotos } from "@/lib/server/album";
+import { listAlbumPage, listEventPhotos, listPhotos, parseAlbumFilters, parseCalendarDate, parseEventId, parsePhotoCalendarRange, parsePhotoRange, uploadPhotos } from "@/lib/server/album";
 import { assertSameOrigin, errorResponse, HttpError, readImageForm } from "@/lib/server/http";
 import { requireTeamMember } from "@/lib/server/permissions";
 
@@ -18,8 +18,9 @@ export async function GET(request: Request, context: Context): Promise<Response>
       return Response.json({ photos: await listEventPhotos(teamId, eventId) });
     }
     // ALB-PAGE: with no date filter the album is paged (60 per page, ?cursor= for more).
+    // ALB-FILTER: ?uploader=, ?month=YYYY-MM&offsetMinutes= and ?event= narrow the album.
     if (!["from", "to", "day", "calendarFrom", "calendarTo"].some(key => query.has(key))) {
-      return Response.json(await listAlbumPage(teamId, query.get("cursor")));
+      return Response.json(await listAlbumPage(teamId, query.get("cursor"), parseAlbumFilters(query)));
     }
     const range = parsePhotoRange(query.get("from"), query.get("to"));
     const calendarDay = parseCalendarDate(query.get("day"));

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { Camera, CheckSquare, Download, Heart, ImagePlus, Pencil, Plus, Send, Trash2, UploadCloud, X } from "lucide-react";
+import { Camera, CheckSquare, Download, Filter, Heart, ImagePlus, Pencil, Plus, Send, Trash2, UploadCloud, X } from "lucide-react";
 import { api, formatDate, json, initials, localDate } from "@/lib/client/api";
 import { isHeicCandidate, MAX_PHOTO_INPUT_MIB, PHOTO_ACCEPT, uploadPhotoFiles } from "@/lib/client/photo-upload";
 import { createZip, saveBlob, type ZipEntry } from "@/lib/client/zip";
@@ -25,6 +25,21 @@ function photoFileName(photo: Photo): string {
 
 type CommentPage = { comments: Comment[]; nextCursor: string | null; totalCount: number };
 type AlbumPage = { photos: Photo[]; nextCursor: string | null; total: number };
+type FilterOptions = {
+  uploaders: { userId: string; nickname: string; count: number }[];
+  months: { month: string; count: number }[];
+  events: { id: string; title: string; startAt: string; allDay: boolean; count: number }[];
+};
+type AlbumFilter = { uploader: string; month: string; event: string };
+const NO_FILTER: AlbumFilter = { uploader: "", month: "", event: "" };
+
+function filterQuery(filter: AlbumFilter): string {
+  const query = new URLSearchParams();
+  if (filter.uploader) query.set("uploader", filter.uploader);
+  if (filter.month) { query.set("month", filter.month); query.set("offsetMinutes", String(new Date().getTimezoneOffset())); }
+  if (filter.event) query.set("event", filter.event);
+  return query.toString();
+}
 
 function mergeComments(existing: Comment[], incoming: Comment[]): Comment[] {
   const byId = new Map(existing.map(comment => [comment.id, comment]));
@@ -39,6 +54,10 @@ export default function AlbumView({ team, user, notify, focusPhotoId = null, onF
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [zipProgress, setZipProgress] = useState<string | null>(null);
+  const [filter, setFilter] = useState<AlbumFilter>(NO_FILTER);
+  const [filterOptions, setFilterOptions] = useState<FilterOptions | null>(null);
+  const filterString = filterQuery(filter);
+  const filtered = filterString !== "";
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [photoCursor, setPhotoCursor] = useState<string | null>(null);
   const [photoTotal, setPhotoTotal] = useState(0);
@@ -79,17 +98,21 @@ export default function AlbumView({ team, user, notify, focusPhotoId = null, onF
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const result = await api<AlbumPage>(`/teams/${team.id}/photos`);
+      const [result, options] = await Promise.all([
+        api<AlbumPage>(`/teams/${team.id}/photos${filterString ? `?${filterString}` : ""}`),
+        api<FilterOptions>(`/teams/${team.id}/photos/filters?offsetMinutes=${new Date().getTimezoneOffset()}`).catch(() => null),
+      ]);
       setPhotos(result.photos); setPhotoCursor(result.nextCursor); setPhotoTotal(result.total);
+      if (options) setFilterOptions(options);
     }
     catch (cause) { notify(cause instanceof Error ? cause.message : "사진을 불러오지 못했습니다."); }
     finally { setLoading(false); }
-  }, [team.id, notify]);
+  }, [team.id, notify, filterString]);
   const loadMorePhotos = useCallback(async () => {
     if (!photoCursor || pageLoading) return;
     setPageLoading(true);
     try {
-      const result = await api<AlbumPage>(`/teams/${team.id}/photos?cursor=${encodeURIComponent(photoCursor)}`);
+      const result = await api<AlbumPage>(`/teams/${team.id}/photos?cursor=${encodeURIComponent(photoCursor)}${filterString ? `&${filterString}` : ""}`);
       setPhotos(current => {
         const seen = new Set(current.map(photo => photo.id));
         return [...current, ...result.photos.filter(photo => !seen.has(photo.id))];
@@ -97,7 +120,11 @@ export default function AlbumView({ team, user, notify, focusPhotoId = null, onF
       setPhotoCursor(result.nextCursor); setPhotoTotal(result.total);
     } catch (cause) { notify(cause instanceof Error ? cause.message : "사진을 더 불러오지 못했습니다."); }
     finally { setPageLoading(false); }
-  }, [team.id, photoCursor, pageLoading, notify]);
+  }, [team.id, photoCursor, pageLoading, notify, filterString]);
+  function changeFilter(next: Partial<AlbumFilter>) {
+    setFilter(current => ({ ...current, ...next }));
+    setPicked(new Set());
+  }
   useEffect(() => {
     const sentinel = sentinelRef.current;
     if (!sentinel || !photoCursor || typeof IntersectionObserver === "undefined") return;
@@ -274,8 +301,24 @@ export default function AlbumView({ team, user, notify, focusPhotoId = null, onF
     <input ref={inputRef} className="sr-only" type="file" accept={PHOTO_ACCEPT} multiple onChange={chooseFiles} />
     {files.length > 0 && <section className="upload-panel"><div><span className="upload-symbol"><UploadCloud size={25} /></span><div><strong>{files.length}장의 사진이 선택됐어요</strong><p>{files.map(file => file.name).slice(0, 3).join(", ")}{files.length > 3 ? ` 외 ${files.length - 3}장` : ""}</p>{files.some(isHeicCandidate) && <p>HEIC·HEIF 사진은 호환 형식으로 변환해 올립니다.</p>}</div></div><div className="upload-actions"><button className="icon-button" aria-label="선택 취소" onClick={() => { setFiles([]); if (inputRef.current) inputRef.current.value = ""; }}><X size={18} /></button><button className="primary-button" disabled={uploading} onClick={upload}>{uploading ? "변환 및 업로드 중..." : "업로드"}<UploadCloud size={17} /></button></div>{uploadError && <p className="form-error" role="alert">{uploadError} <button className="text-link" onClick={upload}>다시 시도</button></p>}</section>}
     <section className="surface-card album-surface"><div className="section-head"><div><span className="eyebrow">OUR MOMENTS</span><h2>함께한 사진</h2></div><div className="album-head-actions"><Pill>{Math.max(photoTotal, photos.length)}장</Pill>{photos.length > 0 && !selecting && <button type="button" className="secondary-button small" onClick={() => setSelecting(true)}><CheckSquare size={15} /> 선택해서 저장</button>}</div></div>
+      {filterOptions && filterOptions.uploaders.length > 0 && <div className="album-filters" role="search" aria-label="사진 찾기">
+        <Filter size={15} aria-hidden="true" />
+        <select value={filter.uploader} aria-label="올린 사람" onChange={change => changeFilter({ uploader: change.target.value })}>
+          <option value="">모든 팀원</option>
+          {filterOptions.uploaders.map(item => <option key={item.userId} value={item.userId}>{item.nickname} ({item.count})</option>)}
+        </select>
+        <select value={filter.month} aria-label="월" onChange={change => changeFilter({ month: change.target.value })}>
+          <option value="">모든 달</option>
+          {filterOptions.months.map(item => <option key={item.month} value={item.month}>{item.month.slice(0, 4)}년 {Number(item.month.slice(5))}월 ({item.count})</option>)}
+        </select>
+        {filterOptions.events.length > 0 && <select value={filter.event} aria-label="일정" onChange={change => changeFilter({ event: change.target.value })}>
+          <option value="">모든 일정</option>
+          {filterOptions.events.map(item => <option key={item.id} value={item.id}>{item.title} · {formatDate(item.allDay ? `${item.startAt.slice(0, 10)}T12:00:00` : item.startAt, { year: "2-digit", month: "numeric", day: "numeric" })} ({item.count})</option>)}
+        </select>}
+        {filtered && <button type="button" className="text-link" onClick={() => changeFilter(NO_FILTER)}>초기화</button>}
+      </div>}
       {selecting && <div className="album-select-bar" role="status"><span>{picked.size ? `${picked.size}장 선택됨` : `저장할 사진을 눌러 선택하세요 (최대 ${MAX_ZIP_PHOTOS}장)`}</span><div><button type="button" className="secondary-button small" disabled={Boolean(zipProgress)} onClick={stopSelecting}>취소</button><button type="button" className="primary-button small" disabled={!picked.size || Boolean(zipProgress)} onClick={() => void downloadPicked()}><Download size={15} />{zipProgress ? `준비 중 ${zipProgress}` : "ZIP으로 저장"}</button></div></div>}
-      {loading ? <Loading /> : photos.length ? <div className="photo-grid">{photos.map(photo => <button key={photo.id} className={`photo-tile${selecting && picked.has(photo.id) ? " picked" : ""}`} aria-pressed={selecting ? picked.has(photo.id) : undefined} onClick={() => selecting ? togglePick(photo) : openPhoto(photo)}><img src={photo.thumbnailUrl} alt={`${photo.uploaderNickname}님이 올린 팀 사진`} loading="lazy" />{selecting && <span className="photo-pick-mark" aria-hidden="true">{picked.has(photo.id) ? "✓" : ""}</span>}<div className="photo-overlay"><span><span className="small-avatar">{initials(photo.uploaderNickname)}</span>{photo.uploaderNickname}</span></div></button>)}{photoCursor && <div ref={sentinelRef} className="album-more"><button type="button" className="secondary-button" disabled={pageLoading} onClick={() => void loadMorePhotos()}>{pageLoading ? "불러오는 중..." : "사진 더 보기"}</button></div>}</div> : <Empty icon={<Camera size={29} />} title="아직 공유한 사진이 없어요" text="첫 사진을 올려 우리 팀의 앨범을 시작해보세요." action={<button className="secondary-button" onClick={() => inputRef.current?.click()}><Plus size={16} /> 사진 올리기</button>} />}</section>
+      {loading ? <Loading /> : photos.length ? <div className="photo-grid">{photos.map(photo => <button key={photo.id} className={`photo-tile${selecting && picked.has(photo.id) ? " picked" : ""}`} aria-pressed={selecting ? picked.has(photo.id) : undefined} onClick={() => selecting ? togglePick(photo) : openPhoto(photo)}><img src={photo.thumbnailUrl} alt={`${photo.uploaderNickname}님이 올린 팀 사진`} loading="lazy" />{selecting && <span className="photo-pick-mark" aria-hidden="true">{picked.has(photo.id) ? "✓" : ""}</span>}<div className="photo-overlay"><span><span className="small-avatar">{initials(photo.uploaderNickname)}</span>{photo.uploaderNickname}</span></div></button>)}{photoCursor && <div ref={sentinelRef} className="album-more"><button type="button" className="secondary-button" disabled={pageLoading} onClick={() => void loadMorePhotos()}>{pageLoading ? "불러오는 중..." : "사진 더 보기"}</button></div>}</div> : filtered ? <Empty icon={<Filter size={29} />} title="조건에 맞는 사진이 없어요" text="다른 팀원이나 달을 골라보세요." action={<button className="secondary-button" onClick={() => changeFilter(NO_FILTER)}>필터 초기화</button>} /> : <Empty icon={<Camera size={29} />} title="아직 공유한 사진이 없어요" text="첫 사진을 올려 우리 팀의 앨범을 시작해보세요." action={<button className="secondary-button" onClick={() => inputRef.current?.click()}><Plus size={16} /> 사진 올리기</button>} />}</section>
     {selected && <Modal title="사진 상세" onClose={() => { activePhotoId.current = null; setSelected(null); }} wide className="album-detail-modal">
       <div className="photo-detail-grid">
         <div className="photo-detail-image">

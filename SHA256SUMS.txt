@@ -1,7 +1,7 @@
 d4c5af2fdd605792fa347e962e8532fc76fc1dd72a9aa373c0abbe075edb5687  .gitignore
-d7c121681bd9c9f7b3266ee9aa05dcbe92079d974b1bf448df9d8f91aafd7a0b  AI용 프로젝트 명세.md
-020e3296ce02ff9cc873d7931d524000f91d103dd62dc6d76bbbfb9a466297fc  API_INDEX.md
-e9ca18c5e0776225207046c9e0b16d6246af399e70fa67254321d019c8023662  README.md
+3da3e54fbfe158e21688413d238d072981180139f6bd698d90f3900ab6479ad2  AI용 프로젝트 명세.md
+c877b682123bef29265f8844cb290a27ef20e6b3d091c10a66355453f34da7d9  API_INDEX.md
+0965654ee3ce484f225bab02abd26462e57bc24b2bba572c1a6d9ca6a5b97ce8  README.md
 7cd80af2e968119afd7b1803b6ac51b51ea010b8da57c3606ea1ef8071a86068  web/.npmrc
 d76974b959abd70168811abb4834ce8f5ec630790a6f6cf15fa6265e7db4339d  web/AGENTS.md
 e08124b3ad9cb49eb2e46e3b30bdea3e6cc91f34bb550b29e7c66c4c957022e6  web/THIRD_PARTY_NOTICES.md
@@ -39,6 +39,12 @@ c00474b93be779fb7f12549179670c17c9a0d14bb6b213c5c9a7f68ba06febd4  web/app/api/v1
 cfd9c37848afc67859e80453a6b48b0880171eeac669b4f9c932b6cdef814688  web/app/api/v1/notifications/push-config/route.ts
 4e958e4ed6d4b70a7f380778ffea5786ae801c0af9477b3b13142be0e78fcd52  web/app/api/v1/notifications/route.ts
 e8b3b5ecb9c338ae093503ad3904b00c70ef92e56fda1e7e5b1c8c0c163f8567  web/app/api/v1/notifications/subscriptions/route.ts
+2b20669b0741e6ec9d5d9846251441abfc34388b7074e8c4a0dbb7c895fa6a33  web/app/api/v1/teams/[teamId]/events/[eventId]/checklist/[itemId]/route.ts
+6f5ee686bc8c9b12d1aa4806922cc376670f71712381c0ea5ed1b95735053b39  web/app/api/v1/teams/[teamId]/events/[eventId]/checklist/route.ts
+ba5d64c5462a8fe381fed90f0dcd60ab86d2fa28155b53ad9f1e5674e2c7fe1e  web/app/api/v1/teams/[teamId]/events/[eventId]/comments/[commentId]/route.ts
+145e50038994b61b367e32c96bf29d6946d3d1868abd2317355dcc4a83a5222d  web/app/api/v1/teams/[teamId]/events/[eventId]/comments/route.ts
+1b26027a73a63e41de527ab9e9e233b0b95e03da8c71164131e7e3784ab36582  web/app/api/v1/teams/[teamId]/events/[eventId]/expenses/[expenseId]/route.ts
+03ba58bbc9c8f437da4c067591efe92b4072fafd79ec827b6c018ba9b435ed82  web/app/api/v1/teams/[teamId]/events/[eventId]/expenses/route.ts
 3a43109f13fb39e59c6548c17cc63c1b3a80f9fd5f38e5143d3fb59830554cef  web/app/api/v1/teams/[teamId]/events/[eventId]/route.ts
 82118f7d1c628a9793b3744778803ccd3279f44e5e5f6e97e9ebf661ed6946d7  web/app/api/v1/teams/[teamId]/events/[eventId]/rsvp/route.ts
 efea7fb97300c7023e46bd626cb29b5a1da2d147089b951f8d101ab7e8a9e2ba  web/app/api/v1/teams/[teamId]/events/route.ts
@@ -59,7 +65,8 @@ f1d81ec3056d17ea8444f4e19298aef1098ddb284d4fc46c85574c26eb27918f  web/app/api/v1
 6f6db17cfb365b2b6e0ad4ffdbc9414cad304b0e8ca6662c51ad81f2d97b49f2  web/app/api/v1/teams/[teamId]/photos/[photoId]/image/route.ts
 c32dbaa0fa1d2fc292defbf6793bc1fd05fbc12ee8de46ccd56bb3678eb85f94  web/app/api/v1/teams/[teamId]/photos/[photoId]/reactions/route.ts
 62a6d44cb29ba8fd69ad3c1b593744d533bca9e2b42b0699fd36b2528f0825d9  web/app/api/v1/teams/[teamId]/photos/[photoId]/route.ts
-13f616802d9f3b3127b49240e7318f3fdb24b6538a472dd0784bd7a5ec57bef6  web/app/api/v1/teams/[teamId]/photos/route.ts
+e5a111d83c20d47b25e5b3735352ba2f9d50154c0f756dc62fbbff9a46d06a10  web/app/api/v1/teams/[teamId]/photos/filters/route.ts
+6c47225c22b3f7c2b9c534db018652bc3b4fd40d78d96a197b54d6649211fe0f  web/app/api/v1/teams/[teamId]/photos/route.ts
 cef65b1a417b910fa923365805d577a186bdfec87a9e448834c11e1a2fa079c5  web/app/api/v1/teams/[teamId]/route.ts
 bfbcc958afc943fe23f3e3335dd55c3d4d448a1628c45262774cbf340ebf29f0  web/app/api/v1/teams/[teamId]/usage/route.ts
 2db7976539ba9aeac436907819dae113267e19c5efc29ac3a3d90a8c5940d923  web/app/api/v1/teams/[teamId]/yearbook/route.ts
@@ -71,16 +78,17 @@ c8d5f8238c4f081ef2aa0e27d90f4f8df9565831a0c6cc78c019a2d774e9c0ae  web/app/api/v1
 efa51b01e8bfe17a3b1983db9a86c54e030ff82d1069e117ee95e855058786d4  web/app/api/v1/users/me/password/route.ts
 acb9ed5615ec2eb74f269c9ee2a2ccb16cfa6fe63bba6a316b6227c41ef01c16  web/app/api/v1/users/me/recovery-codes/route.ts
 7af017fbfe431bed497d88d47fd5175e335e887ebbe21a53eaae30e3931844fd  web/app/api/v1/users/me/route.ts
-86d2e58f01ccc35b47a62d85edba39a6bb9f070a1622af76538afad499729169  web/app/globals.css
+d26141ce1b434bc9e3bb31300a8384b4f40f423b5b9a77b1760580d9348ae554  web/app/globals.css
 7ebda36d586abde337de90acad1958da61f3bc5d2b509bff9b02b60e96d8ecc1  web/app/layout.tsx
 8a19f0334046ac6eff55741de5d4f208b0e99c15f6bcdee43a640e80c571ae9a  web/app/page.tsx
 820e913f34219d16b5e7ec5865df9c444bb5b8acf230db4e589d660e4a21743e  web/components.json
 e6f07dbc11256cdb5f72fd0a0a5cfeaf2f666bbab9a3dcee486d324e56130661  web/components/moadal/AdminView.tsx
-f603433473057954c0a43ef7c14c7958b4e4763931eba9f3ee87becb2a246c52  web/components/moadal/AlbumView.tsx
+42baa628b0c9548d390d226c56696c9aacf703a4aedb188e93d1194628e67a20  web/components/moadal/AlbumView.tsx
 0b681b94bc5cb6f2de427d92c710bcc0eff7bda61eba8ea084e821904f0b72a4  web/components/moadal/AnnouncementsView.tsx
 5030d58444b9d8be16a52ee8176c3d1d709cea600345f87f92955b9f0835321d  web/components/moadal/App.tsx
 ae2e450a6df80f481a506c755c82be548334efcc750302fd746050b1e4d94c62  web/components/moadal/Auth.tsx
-96ce93b339016207a1d22ea424ab2befd1eb0bee2f992d7caf424ee03b761e0d  web/components/moadal/CalendarView.tsx
+90e0feb692a231550fce07ec10ca4735094169a2951125fd356020e772f1f33e  web/components/moadal/CalendarView.tsx
+bff01fdc4759117e83c72bba2b232e691ebcaa17612b8c5afae2ce4f0dda3358  web/components/moadal/EventBoard.tsx
 176643d078beeb1d80dfbf9ac05c227d2c65a1fb403a2f237f38acf51293c823  web/components/moadal/EventPhotos.tsx
 340c6518902509ada2d281870650e95d97ed50395f6073b1807c530e2adb9464  web/components/moadal/EventRsvp.tsx
 557c99b9be294c782a87aa094057baa8498d296c6f980e4d9aa0c459678f1c44  web/components/moadal/HomeView.tsx
@@ -156,7 +164,7 @@ cf2efaaad5b80f1df4636a3e730fe0bfc25e55674fa37414c2f8f1ba02c20708  web/components
 961640a6cfdfd1cdfbc2196f6d4b8bc7a0606347769bc0d0d929bd50b6d86140  web/components/ui/toggle.tsx
 2ed212576e61f83f86a4ea00d40751181e5889b2bf8d660eede5d0adee46cb76  web/components/ui/tooltip.tsx
 9f347503fff014fc6e7a0347bb5eaff9880114d19bd0fa36ff4b9ea090384ffe  web/db/index.ts
-9626bc0def93823982a657d2a3bc537e3403c2145ea6bbaed51f5353e9115d41  web/db/schema.ts
+b5655323ed02a2bfed25e3939348065d53d7b1b2d97c3d4e5e01376a34ac9587  web/db/schema.ts
 b6b9f41c7ba06b648490ca02ac4b50805eb531b34fdf404461f77eb117ed4227  web/docs/AUTH_RELEASE_KO.md
 e57a234f0607a6d5b89621514027c484551d4c0a5513d09b86dc6aaffb0e5ff6  web/docs/QA_REPORT_KO.md
 ea1774417cafe22fbf43e341b7c8bf6c7527be651bbe5d948f0b94216656997a  web/docs/QA_TEST_CASES_KO.md
@@ -173,6 +181,7 @@ d12a6a0d007a8319fdf38b667e6b602afb16ba5989aeb097c1b17e1e315b039b  web/drizzle-po
 d03fffa93af23a085b62bbe8220ca5cf600eb157b199a003dcd9711a311d9fb8  web/drizzle-postgres/0008_storage_deletions.sql
 98645f97519c117951da2392260dd16bef9c17d12e18beda5cdb1ee78e440ac3  web/drizzle-postgres/0009_event_rsvps.sql
 89553311168bc2f3d41522b88c1012f6804b1dc845d2a0b7ab8cabec782905d6  web/drizzle-postgres/0010_recovery_default_team_reactions.sql
+cc430a6da3307c14c01a47aa7f5ab04614d0b6ea8fecb2179f75ba382c56cd97  web/drizzle-postgres/0011_event_comments_checklist_expenses.sql
 5cc3607393fef0f50a2acf137d51a5c72183d8a6c8854ea5625ca0d9fe77a650  web/drizzle-postgres/meta/0000_snapshot.json
 f46181769377de07e9cbe1f29f73219aa441a3e7652386b01b1eb1a070e65541  web/drizzle-postgres/meta/_journal.json
 5eb0bf55788d4ef24ce9caaea3374dfdb48fa3d14dd28263154133ee63b75c9c  web/drizzle.config.ts
@@ -187,7 +196,7 @@ ae305cb0b2738279f8870d21eff4abcc632c76ad85ac06dcb33fa9094f95234e  web/lib/client
 c446a751f02608470f9f0716cb25186e1c0b1e85f0d5608bd3ce081cde4e0fb3  web/lib/client/zip.ts
 5783e4a59232fa739afde0ae9f4edf386aa38dec8b0677da34b03ec1d953c2a8  web/lib/server/account-deletion.ts
 925f3780256e079ddcac2f7ccaafbd4ce0faaf77cfbd2450eecd10025b3f881c  web/lib/server/admin.ts
-c6f3a9bc9937503c0cac83fa580c4d4de8d093055e37db1caf0e0d923eda2182  web/lib/server/album.ts
+1e49ce6df54df6717a05c5718a068ab253317e69ca86cab9af51ce8f44779f0f  web/lib/server/album.ts
 6827eadbe17eaadc85adc5360a73ec3889e9494d8557ea4df82cd7674abcd337  web/lib/server/announcements.ts
 784c56442af06b239166f3e14e59ec4d0ba3439b880b59c58601f73a726511d4  web/lib/server/auth-service.ts
 a9f7f8d8debdab1c4aab91555ce97e37e1dce383aa426a63211977bfc67d959b  web/lib/server/auth.ts
@@ -198,10 +207,12 @@ db4624c76f0305596559466f0f57d927803831651a91b85a46d93e746d2c08a0  web/lib/server
 0646d92f06ee13c09357beaaa2002e420677865b91b119d72c52d6f2b9df678c  web/lib/server/comments.ts
 d6eb9d0a77424375e278eed65e98a4cb055232b507bfc036ff3c223fd409be02  web/lib/server/cron-auth.ts
 ec060b858357caea7fa55f585f191fd88cfaa51a03fde22814d8c1ed187dee39  web/lib/server/email-verification.ts
+dca124c55caa29f8757f3bd56852d8bb5b9bb2c25c20f68795ee6d04e1b5f1a4  web/lib/server/event-board.ts
 1c0a795ee526b4b59bfafa5ff36bd1af01cc5af24fe1994ee4fb15b7bc372a0e  web/lib/server/home.ts
 9b906fb557f4e8bd6b4ddd437adc2f20e43f6f30de818cbe1b0305f6c6a5b6fe  web/lib/server/http.ts
 6945a8b93bd72eab22bf794a62cb66dfb7de9f96cb96c0635b0029c25ccf8d82  web/lib/server/identity-providers.ts
 143f909b40152200ae078e65b3b0c054a386dafe604579c83b7136b39d655074  web/lib/server/join-requests.ts
+2151517bc272c9e46eb25e6ec3715eefc6547f783a50a8c5df22c1a6a456d345  web/lib/server/local-day.ts
 e7c4be9045603f064cadc6322313d90b13a17b235b67c2a78273abaedee4324e  web/lib/server/login-throttle.ts
 f99d26500c3b2d9c64d7bcba69f5be4f7c227535b1bd22fbf14cdce5ef008a2b  web/lib/server/memories.ts
 b575583855819c323d7059a336af01657656976412147f68c66f56d599bd2880  web/lib/server/notifications.ts
@@ -221,7 +232,7 @@ ac17b315ac7220a67cc5c0b04d742ab5cd9b37a1a3005425137e6c6ff2ec38e2  web/lib/server
 0d8bf9668b9c36de8ea3134281cb27306153dcb4165527424fd6d3ac6b3a306e  web/lib/server/team-service.ts
 f6b0a58e515de2908fb97adcb4a1d5b37bb5ede3a88098dbfcee5e25f8f90da7  web/lib/server/usage.ts
 a1123da6a58f84b0a7871ec0209f71f0c926000cbe3978191b6d43fd538c44c7  web/lib/server/verification-session.ts
-5fee0b4e1b4c915d9056f5f1520b70ab55eaca6313f00bd1d00663c73c5fcf2a  web/lib/server/yearbook.ts
+70d5231e0a05c83cad96a5590d2a8cdee1742fcdc0976d56c08fdf6d518a3043  web/lib/server/yearbook.ts
 c2aa0cde88a8b5b5db7718003da1a345bdcce5f31085800b66ff0dddedfb0254  web/lib/utils.ts
 1b59d4c6b83807db275d43f3cf2cc8e9323f465fab764eea091cc5becd5bad37  web/next-env.d.ts
 a19c9ca036bc400d5b729419d06aa1d62b7a5dfd25d2dd6d5feb9d53656d4056  web/next.config.ts
@@ -240,7 +251,7 @@ a5da44ede713edfb2d67fe92429395c45bfc6f87639a85cbda023eaaf7080e76  web/public/moa
 d3cd4bf0c1123258fcc266409856e28c93d4fc1cf8476702225e17842900ca63  web/public/window.svg
 07080be83e2e59bfc84c5194ab281e1375d8ce6fb965df25da57576e79b49a4f  web/scripts/qa-local-browser.mjs
 2378d1b7df4b0650621571d0020cbc0ec341c6b4832b303cf1a3532731d09fdf  web/scripts/qa-local-preload.cjs
-f71ee1668b7312130cdbcadc96580cf6467c6dbaf24b2862bf1fc096efb223f3  web/scripts/qa-local-runner.mjs
+065b7d2f3ba0e87632b297ed312033d6852bff994596127a6d4073b072b2af2c  web/scripts/qa-local-runner.mjs
 954d11ac20c9b52fccc7a1d6817f89fcbe5cde1480f5932128e39766074539f7  web/scripts/test-password-signup.ts
 c381afaaae47b511cbdc64d99a87dba31142a1c75df10712a9be73d2a4675251  web/tmp/qa-20261122-tools/package-lock.json
 8587ad69dea9b9524e1400417c76928ec246cea1dd580476f2b98a109b61e997  web/tmp/qa-20261122-tools/package.json

@@ -213,7 +213,7 @@ export const notifications = moadalPrivate.table("notifications", {
   photoId: text("photo_id").references((): AnyPgColumn => photos.id, { onDelete: "cascade" }),
   teamId: text("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  kind: text("kind").$type<"START" | "END" | "COMMENT">().notNull(),
+  kind: text("kind").$type<"START" | "END" | "COMMENT" | "EVENT_COMMENT">().notNull(),
   title: text("title").notNull(),
   body: text("body").notNull(),
   dueAt: bigint("due_at", { mode: "number" }).notNull(),
@@ -331,4 +331,64 @@ export const photoReactions = moadalPrivate.table("photo_reactions", {
   index("photo_reactions_team_idx").on(table.teamId),
   index("photo_reactions_user_idx").on(table.userId),
   check("photo_reactions_kind_ck", sql`${table.kind} in ('heart', 'like', 'laugh', 'wow', 'touched')`),
+]);
+
+/** Comments on an event (all occurrences of a repeating one). */
+export const eventComments = moadalPrivate.table("event_comments", {
+  id: text("id").primaryKey(),
+  eventId: text("event_id").notNull().references(() => calendarEvents.id, { onDelete: "cascade" }),
+  teamId: text("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  content: text("content").notNull(),
+  createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+}, (table) => [
+  index("event_comments_event_created_idx").on(table.eventId, table.createdAt, table.id),
+  index("event_comments_user_idx").on(table.userId),
+  check("event_comments_content_ck", sql`char_length(${table.content}) between 1 and 500`),
+]);
+
+/** Things to bring or do for an event. */
+export const eventChecklistItems = moadalPrivate.table("event_checklist_items", {
+  id: text("id").primaryKey(),
+  eventId: text("event_id").notNull().references(() => calendarEvents.id, { onDelete: "cascade" }),
+  teamId: text("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  assigneeId: text("assignee_id").references(() => users.id, { onDelete: "set null" }),
+  doneAt: bigint("done_at", { mode: "number" }),
+  doneBy: text("done_by").references(() => users.id, { onDelete: "set null" }),
+  createdBy: text("created_by").notNull().references(() => users.id, { onDelete: "cascade" }),
+  createdAt: bigint("created_at", { mode: "number" }).notNull(),
+}, (table) => [
+  index("event_checklist_event_created_idx").on(table.eventId, table.createdAt, table.id),
+  index("event_checklist_team_idx").on(table.teamId),
+  index("event_checklist_created_by_idx").on(table.createdBy),
+  check("event_checklist_title_ck", sql`char_length(${table.title}) between 1 and 100`),
+]);
+
+/** A shared cost in whole won, split evenly between its participants. */
+export const eventExpenses = moadalPrivate.table("event_expenses", {
+  id: text("id").primaryKey(),
+  eventId: text("event_id").notNull().references(() => calendarEvents.id, { onDelete: "cascade" }),
+  teamId: text("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  amount: integer("amount").notNull(),
+  payerId: text("payer_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  createdBy: text("created_by").notNull().references(() => users.id, { onDelete: "cascade" }),
+  createdAt: bigint("created_at", { mode: "number" }).notNull(),
+}, (table) => [
+  index("event_expenses_event_created_idx").on(table.eventId, table.createdAt, table.id),
+  index("event_expenses_team_idx").on(table.teamId),
+  index("event_expenses_payer_idx").on(table.payerId),
+  index("event_expenses_created_by_idx").on(table.createdBy),
+  check("event_expenses_title_ck", sql`char_length(${table.title}) between 1 and 60`),
+  check("event_expenses_amount_ck", sql`${table.amount} between 1 and 100000000`),
+]);
+
+export const eventExpenseShares = moadalPrivate.table("event_expense_shares", {
+  expenseId: text("expense_id").notNull().references(() => eventExpenses.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+}, (table) => [
+  primaryKey({ columns: [table.expenseId, table.userId] }),
+  index("event_expense_shares_user_idx").on(table.userId),
 ]);

@@ -109,7 +109,7 @@ try {
   for (const file of ["0000_left_leader.sql", "0001_private_access.sql", "0003_app_role.sql",
     "0004_login_lockout_visibility.sql", "0005_calendar_photo_cover.sql", "0006_photo_event_link.sql",
     "0007_event_recurrence.sql", "0008_storage_deletions.sql", "0009_event_rsvps.sql",
-    "0010_recovery_default_team_reactions.sql"]) {
+    "0010_recovery_default_team_reactions.sql", "0011_event_comments_checklist_expenses.sql"]) {
     await db.exec(await readFile(join(root, "drizzle-postgres", file), "utf8"));
   }
   await socket.start();
@@ -695,6 +695,129 @@ try {
       await api(teamPath() + "/yearbook?offsetMinutes=-540&month=13&year=2026", { person: member, status: 400 });
       await api(teamPath() + "/yearbook?offsetMinutes=-540", { person: outsider, status: 403 });
       return `${year}: ${current.summary.photoCount} photos, ${current.summary.eventCount} past events`;
+    });
+    await check("EVT-CMT-01", async () => {
+      const trip = (await mutation(teamPath() + "/events", owner, "POST", eventBody("QA 댓글 여행"), 201)).payload.event;
+      try {
+        const base = teamPath() + "/events/" + trip.id + "/comments";
+        await mutation(base, outsider, "POST", { content: "외부인" }, 403);
+        await mutation(base, member, "POST", { content: "  " }, 400);
+        await mutation(base, member, "POST", { content: "가".repeat(501) }, 400);
+        const first = (await mutation(base, member, "POST", { content: "몇 시에 만나요?" }, 201)).payload.comment;
+        const alerts = async (person) => (await api("/notifications", { person })).payload.notifications.filter(x => x.kind === "EVENT_COMMENT" && x.eventId === trip.id);
+        assert.equal((await alerts(owner)).length, 1);
+        assert.match((await alerts(owner))[0].title, /QA 댓글 여행/);
+        await mutation(base, owner, "POST", { content: "10시요" }, 201);
+        assert.equal((await alerts(member)).length, 1, "an earlier commenter hears about the reply");
+        assert.equal((await alerts(owner)).length, 1, "no notification for your own comment");
+        const list = (await api(base, { person: member })).payload;
+        assert.deepEqual(list.comments.map(x => x.content), ["몇 시에 만나요?", "10시요"]);
+        assert.equal(list.totalCount, 2);
+        await mutation(base + "/" + first.id, owner, "PATCH", { content: "남의 댓글" }, 403);
+        assert.equal((await mutation(base + "/" + first.id, member, "PATCH", { content: "9시 어때요?" })).payload.comment.content, "9시 어때요?");
+        await mutation(base + "/" + first.id, owner, "DELETE");
+        assert.equal((await api(base, { person: member })).payload.totalCount, 1);
+        await mutation(teamPath() + "/events/" + trip.id, owner, "DELETE");
+        await api(base, { person: member, status: 404 });
+        return "members comment, author and thread notified, author edits, owner moderates";
+      } finally {
+        await api(teamPath() + "/events/" + trip.id, { person: owner, method: "DELETE", status: 404 }).catch(() => {});
+      }
+    });
+    await check("EVT-TODO-01", async () => {
+      const trip = (await mutation(teamPath() + "/events", owner, "POST", eventBody("QA 준비물 여행"), 201)).payload.event;
+      try {
+        const base = teamPath() + "/events/" + trip.id + "/checklist";
+        await mutation(base, outsider, "POST", { title: "외부인" }, 403);
+        await mutation(base, member, "POST", { title: "" }, 400);
+        await mutation(base, member, "POST", { title: "돗자리", assigneeId: outsider.id }, 400);
+        let items = (await mutation(base, member, "POST", { title: "돗자리", assigneeId: member.id }, 201)).payload.items;
+        items = (await mutation(base, owner, "POST", { title: "숙소 예약" }, 201)).payload.items;
+        assert.deepEqual(items.map(x => x.title), ["돗자리", "숙소 예약"]);
+        const [mat, stay] = items;
+        assert.equal(mat.assigneeId, member.id);
+        items = (await mutation(base + "/" + stay.id, member, "PATCH", { done: true, assigneeId: member.id })).payload.items;
+        const ticked = items.find(x => x.id === stay.id);
+        assert.equal(ticked.done, true);
+        assert.ok(ticked.doneByNickname);
+        await mutation(base + "/" + stay.id, member, "PATCH", { title: "남의 항목 이름" }, 403);
+        await mutation(base + "/" + stay.id, member, "DELETE", undefined, 403);
+        assert.equal((await mutation(base + "/" + stay.id, member, "PATCH", { done: false })).payload.items.find(x => x.id === stay.id).done, false);
+        assert.equal((await mutation(base + "/" + mat.id, member, "DELETE")).payload.items.length, 1);
+        assert.equal((await mutation(base + "/" + stay.id, owner, "DELETE")).payload.items.length, 0);
+        return "add, assign, tick and untick by any member; rename and delete by creator, event author or owner";
+      } finally {
+        await mutation(teamPath() + "/events/" + trip.id, owner, "DELETE").catch(() => {});
+      }
+    });
+    await check("EVT-COST-01", async () => {
+      const trip = (await mutation(teamPath() + "/events", owner, "POST", eventBody("QA 정산 여행"), 201)).payload.event;
+      try {
+        const base = teamPath() + "/events/" + trip.id + "/expenses";
+        const both = [owner.id, member.id];
+        await mutation(base, outsider, "POST", { title: "외부인", amount: 1000, payerId: owner.id, participantIds: both }, 403);
+        await mutation(base, owner, "POST", { title: "소수", amount: 10.5, payerId: owner.id, participantIds: both }, 400);
+        await mutation(base, owner, "POST", { title: "0원", amount: 0, payerId: owner.id, participantIds: both }, 400);
+        await mutation(base, owner, "POST", { title: "남", amount: 1000, payerId: outsider.id, participantIds: both }, 400);
+        await mutation(base, owner, "POST", { title: "빈", amount: 1000, payerId: owner.id, participantIds: [] }, 400);
+        await mutation(base, owner, "POST", { title: "숙소", amount: 30000, payerId: owner.id, participantIds: both }, 201);
+        const board = (await mutation(base, member, "POST", { title: "저녁", amount: 10001, payerId: member.id, participantIds: [...both, member.id] }, 201)).payload;
+        assert.equal(board.total, 40001);
+        assert.equal(board.expenses.length, 2);
+        assert.equal(board.expenses[1].participants.length, 2);
+        const owedTotal = board.people.reduce((sum, x) => sum + x.owed, 0);
+        assert.equal(owedTotal, 40001);
+        assert.equal(board.people.reduce((sum, x) => sum + x.balance, 0), 0);
+        // owner paid 30000 and owes 15000 + half of 10001; the member owes the rest.
+        const ownerOwes = 15000 + (owner.id < member.id ? 5001 : 5000);
+        assert.deepEqual(board.transfers.map(x => [x.fromUserId, x.toUserId, x.amount]), [[member.id, owner.id, 30000 - ownerOwes]]);
+        const dinner = board.expenses.find(x => x.title === "저녁");
+        const lodging = board.expenses.find(x => x.title === "숙소");
+        assert.equal((await api(base, { person: owner })).payload.expenses.find(x => x.id === lodging.id).canDelete, true, "the owner may delete");
+        const memberView = (await api(base, { person: member })).payload;
+        assert.equal(memberView.expenses.find(x => x.id === lodging.id).canDelete, false);
+        await mutation(base + "/" + lodging.id, member, "DELETE", undefined, 403);
+        const after = (await mutation(base + "/" + dinner.id, member, "DELETE")).payload;
+        assert.equal(after.total, 30000);
+        assert.deepEqual(after.transfers.map(x => [x.fromUserId, x.amount]), [[member.id, 15000]]);
+        return "whole-won split, remainder assigned, one transfer settles both, delete rights";
+      } finally {
+        await mutation(teamPath() + "/events/" + trip.id, owner, "DELETE").catch(() => {});
+      }
+    });
+    await check("ALB-FILTER-01", async () => {
+      const base = teamPath() + "/photos";
+      const outing = (await mutation(teamPath() + "/events", owner, "POST", eventBody("QA 필터 나들이"), 201)).payload.event;
+      const linkedForm = photoForm();
+      linkedForm.append("eventId", outing.id);
+      await mutation(base, member, "POST", linkedForm, 201);
+      try {
+        const year = day.slice(0, 7);
+        const all = (await api(base, { person: member })).payload;
+        const options = (await api(base + "/filters?offsetMinutes=-540", { person: member })).payload;
+        assert.equal(options.uploaders.reduce((sum, x) => sum + x.count, 0), all.total);
+        assert.equal(options.months.reduce((sum, x) => sum + x.count, 0), all.total);
+        const mine = options.uploaders.find(x => x.userId === owner.id);
+        const byOwner = (await api(base + `?uploader=${owner.id}`, { person: member })).payload;
+        assert.equal(byOwner.total, mine.count);
+        assert.ok(byOwner.photos.every(x => x.userId === owner.id));
+        const inMonth = (await api(base + `?month=${year}&offsetMinutes=-540`, { person: member })).payload;
+        assert.equal(inMonth.total, options.months.find(x => x.month === year).count);
+        const none = (await api(base + `?month=2001-01&offsetMinutes=-540`, { person: member })).payload;
+        assert.equal(none.total, 0);
+        await api(base + `?month=${year}`, { person: member, status: 400 });
+        await api(base + `?month=2026-13&offsetMinutes=-540`, { person: member, status: 400 });
+        await api(base + "/filters?offsetMinutes=-540", { person: outsider, status: 403 });
+        assert.ok(options.events.some(x => x.id === outing.id && x.count === 1));
+        for (const item of options.events) {
+          const linked = (await api(base + `?event=${item.id}`, { person: member })).payload;
+          assert.equal(linked.total, item.count);
+          assert.ok(linked.photos.every(x => x.eventId === item.id));
+        }
+        return `${options.uploaders.length} uploaders, ${options.months.length} months, ${options.events.length} events`;
+      } finally {
+        await mutation(teamPath() + "/events/" + outing.id, owner, "DELETE").catch(() => {});
+      }
     });
     await check("ADMIN-01", async () => {
       await api("/admin/overview", { person: owner, status: 403 });

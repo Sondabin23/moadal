@@ -24,7 +24,7 @@ node scripts/qa-local-runner.mjs
 
 Edge를 사용할 때는 실행 전에 `$env:MOADAL_QA_BROWSER = 'msedge'`를 설정한다. QA 실행기는 임시 로컬 PostgreSQL 호환 DB(PGlite), 사진 저장소 대역, 임의 시험 계정을 만들고 Next.js 개발 서버를 로컬 포트에서 실행한다. 유출 비밀번호 조회는 모의 응답으로 대체한다. 이 명령에는 운영 계정이나 API 키가 필요하지 않다. `web/tmp/qa-20261122-tools/` 안에는 QA 도구 설치용 npm 명세와 잠금파일만 있다.
 
-별도 개발용 Supabase에 직접 연결하려면 `web/.env.local`을 로컬에서 만든 뒤 개발용 DB·Storage 자격을 설정한다. 새 전용 프로젝트에는 `drizzle-postgres/0000…0010`의 SQL과 DB 역할·접속 자격이 필요하다. 개발 서버 실행은 `npm run dev`, 제품 빌드는 `npm run build`, 빌드 후 로컬 실행은 `npm start`다.
+별도 개발용 Supabase에 직접 연결하려면 `web/.env.local`을 로컬에서 만든 뒤 개발용 DB·Storage 자격을 설정한다. 새 전용 프로젝트에는 `drizzle-postgres/0000…0011`의 SQL과 DB 역할·접속 자격이 필요하다. 개발 서버 실행은 `npm run dev`, 제품 빌드는 `npm run build`, 빌드 후 로컬 실행은 `npm start`다.
 
 ## 포함 범위
 

@@ -1,6 +1,6 @@
 # 모아달 웹 HTTP API
 
-총 66개 경로. 대괄호는 URL 경로 매개변수다. 요청·응답 타입과 권한 검사는 링크의 구현에서 확인할 수 있다.
+총 73개 경로. 대괄호는 URL 경로 매개변수다. 요청·응답 타입과 권한 검사는 링크의 구현에서 확인할 수 있다.
 
 | 메서드 | 경로 | 구현 파일 |
 |---|---|---|
@@ -42,6 +42,12 @@
 | GET, DELETE | `/api/v1/teams/[teamId]` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/route.ts) |
 | GET, POST | `/api/v1/teams/[teamId]/events` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/events/route.ts) |
 | GET, PATCH, DELETE | `/api/v1/teams/[teamId]/events/[eventId]` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/events/%5BeventId%5D/route.ts) |
+| GET, POST | `/api/v1/teams/[teamId]/events/[eventId]/checklist` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/events/%5BeventId%5D/checklist/route.ts) |
+| PATCH, DELETE | `/api/v1/teams/[teamId]/events/[eventId]/checklist/[itemId]` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/events/%5BeventId%5D/checklist/%5BitemId%5D/route.ts) |
+| GET, POST | `/api/v1/teams/[teamId]/events/[eventId]/comments` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/events/%5BeventId%5D/comments/route.ts) |
+| PATCH, DELETE | `/api/v1/teams/[teamId]/events/[eventId]/comments/[commentId]` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/events/%5BeventId%5D/comments/%5BcommentId%5D/route.ts) |
+| GET, POST | `/api/v1/teams/[teamId]/events/[eventId]/expenses` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/events/%5BeventId%5D/expenses/route.ts) |
+| DELETE | `/api/v1/teams/[teamId]/events/[eventId]/expenses/[expenseId]` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/events/%5BeventId%5D/expenses/%5BexpenseId%5D/route.ts) |
 | GET, PUT | `/api/v1/teams/[teamId]/events/[eventId]/rsvp` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/events/%5BeventId%5D/rsvp/route.ts) |
 | GET | `/api/v1/teams/[teamId]/home` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/home/route.ts) |
 | POST | `/api/v1/teams/[teamId]/invite-code` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/invite-code/route.ts) |
@@ -61,6 +67,7 @@
 | GET, POST | `/api/v1/teams/[teamId]/photos/[photoId]/comments` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/photos/%5BphotoId%5D/comments/route.ts) |
 | GET | `/api/v1/teams/[teamId]/photos/[photoId]/image` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/photos/%5BphotoId%5D/image/route.ts) |
 | GET, PUT | `/api/v1/teams/[teamId]/photos/[photoId]/reactions` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/photos/%5BphotoId%5D/reactions/route.ts) |
+| GET | `/api/v1/teams/[teamId]/photos/filters` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/photos/filters/route.ts) |
 | GET | `/api/v1/teams/[teamId]/usage` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/usage/route.ts) |
 | GET | `/api/v1/teams/[teamId]/yearbook` | [route.ts](web/app/api/v1/teams/%5BteamId%5D/yearbook/route.ts) |
 | GET | `/api/v1/teams/invite-preview` | [route.ts](web/app/api/v1/teams/invite-preview/route.ts) |

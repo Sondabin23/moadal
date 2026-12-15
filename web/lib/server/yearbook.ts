@@ -3,6 +3,7 @@ import { getDb } from "@/db";
 import { calendarEvents, photos, teamMembers, users } from "@/db/schema";
 import { photoView, type PhotoView } from "./album";
 import { HttpError } from "./http";
+import { localDaySql, photoDaySql } from "./local-day";
 import { expandOccurrences } from "./recurrence";
 
 const DAY_MS = 86_400_000;
@@ -40,14 +41,6 @@ export function parseMonth(value: string | null): number | null {
   return month;
 }
 
-/** The member's local calendar day as YYYY-MM-DD in SQL (offset is Date#getTimezoneOffset()). */
-function localDaySql(column: typeof photos.createdAt | typeof calendarEvents.startAt, offsetMs: number) {
-  // Inlined as a literal: GROUP BY and DISTINCT ON only match expressions that are textually identical,
-  // and a bound parameter gets a new placeholder each time it appears.
-  if (!Number.isSafeInteger(offsetMs)) throw new Error("Invalid time zone offset.");
-  return sql<string>`to_char(to_timestamp((${column} - ${sql.raw(String(offsetMs))})::double precision / 1000) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`;
-}
-
 function localDay(ms: number, offsetMs: number, allDay: boolean): string {
   return new Date(allDay ? ms : ms - offsetMs).toISOString().slice(0, 10);
 }
@@ -61,7 +54,7 @@ const nicknameSql = sql<string>`coalesce(${teamMembers.teamNickname}, ${users.ni
 export async function getYearbook(teamId: string, requestedYear: number | null, offsetMinutes: number, now = Date.now()): Promise<Yearbook> {
   const db = getDb();
   const offsetMs = offsetMinutes * 60_000;
-  const photoDay = sql<string>`coalesce(${photos.calendarDate}, ${localDaySql(photos.createdAt, offsetMs)})`;
+  const photoDay = photoDaySql(offsetMs);
   const eventDay = sql<string>`CASE WHEN ${calendarEvents.allDay}
     THEN to_char(to_timestamp(${calendarEvents.startAt}::double precision / 1000) AT TIME ZONE 'UTC', 'YYYY-MM-DD')
     ELSE ${localDaySql(calendarEvents.startAt, offsetMs)} END`;
@@ -180,7 +173,7 @@ export async function getYearbook(teamId: string, requestedYear: number | null, 
 /** Photos of one local month, oldest first, for the month view of the year album. */
 export async function getYearbookMonthPhotos(teamId: string, year: number, month: number, offsetMinutes: number): Promise<{ photos: PhotoView[]; truncated: boolean }> {
   const offsetMs = offsetMinutes * 60_000;
-  const photoDay = sql<string>`coalesce(${photos.calendarDate}, ${localDaySql(photos.createdAt, offsetMs)})`;
+  const photoDay = photoDaySql(offsetMs);
   const prefix = `${year}-${String(month).padStart(2, "0")}`;
   const rows = await getDb().select({ photo: photos, uploaderNickname: nicknameSql }).from(photos)
     .innerJoin(users, eq(users.id, photos.userId))

@@ -36,6 +36,10 @@
 | 댓글 알림 | 다른 팀원이 내 사진에 댓글을 달면 알림함에 `COMMENT` 알림이 생기고 푸시가 켜져 있으면 다음 예약 실행 때 전송된다. 알림을 누르면 앨범에서 그 사진을 연다. 사진이 지워지면 알림도 함께 지워진다. | `comments.ts`, `notifications.ts`, `NotificationCenter.tsx`, `public/push-sw.js` |
 | 팀 저장 용량 | 팀 관리에서 사진 수·총 용량·팀원별 용량을, 관리자 화면에서 서비스 전체 용량과 팀별 용량(큰 순)을 본다. 원본 파일 크기(`photos.file_size`) 합계이며 축소본은 포함하지 않는다. 한도나 결제는 없다. | `TeamView.tsx`, `AdminView.tsx`, `usage.ts`, `admin.ts`, `teams/[teamId]/usage` 라우트 |
 | 추억 앨범 | "추억" 탭에서 사진·일정이 있는 연도를 탭으로 고른다. 한 해 요약(사진·지난 일정·여행·모임·기념일 수, 사진이 가장 많았던 달, 많이 올린 팀원), 달마다 대표 사진 한 장(날짜별 대표 사진 우선), 여행·모임·기념일 타임라인(연결 사진 수·표지 포함)을 보여준다. 달을 누르면 그달 사진을 최대 300장까지 본다. 이미 지난 일정과 반복 회차만 센다. | `YearbookView.tsx`, `yearbook.ts`, `teams/[teamId]/yearbook` 라우트 |
+| 일정 댓글 | 일정 상세의 "댓글" 탭에서 팀원이 댓글(500자)을 남긴다. 작성자만 수정하고, 작성자와 방장이 삭제한다. 새 댓글은 일정 작성자와 앞서 댓글을 단 현재 팀원에게 `EVENT_COMMENT` 알림으로 가고, 누르면 그 일정을 연다. 최근 300개를 오래된 순으로 보여준다. 반복 일정은 모든 회차가 같은 댓글을 공유한다. | `EventBoard.tsx`, `event-board.ts`, `events/[eventId]/comments` 라우트, `drizzle-postgres/0011_event_comments_checklist_expenses.sql` |
+| 준비물·할 일 | 일정 상세의 "준비물·할 일" 탭에서 항목(100자, 일정당 100개)을 만들고 담당자를 정한다. 어떤 팀원이든 완료 표시와 담당자 변경을 할 수 있고, 이름 변경과 삭제는 만든 사람·일정 작성자·방장만 한다. 담당자가 탈퇴하면 담당이 비워진다. | `EventBoard.tsx`, `event-board.ts`, `events/[eventId]/checklist` 라우트 |
+| 비용 정산 | 모임·여행 일정 상세의 "비용 정산" 탭에서 항목·금액(1원~1억 원, 정수)·결제한 사람·나눌 사람을 기록한다(일정당 200건). 각 비용은 나눌 사람에게 원 단위로 똑같이 나누고, 남는 원은 사용자 ID 순으로 앞사람에게 1원씩 더한다. 가장 많이 받을 사람과 가장 많이 낼 사람을 차례로 짝지어 송금 목록(최대 인원-1건)을 계산한다. 송금은 하지 않는다. 기록한 사람·결제한 사람·방장만 삭제하며 수정은 없다. 결제자나 참여자가 탈퇴하면 그 비용·몫도 함께 지워진다. | `EventBoard.tsx`, `event-board.ts`(`settle`), `events/[eventId]/expenses` 라우트 |
+| 앨범 검색·필터 | 앨범 위쪽에서 올린 사람, 월(사진 날짜, 없으면 업로드한 현지 날짜), 연결된 일정으로 사진을 좁힌다. 필터는 60장씩 불러오기와 함께 동작하고, 선택 목록에는 사진이 있는 항목만 개수와 함께 나온다. | `AlbumView.tsx`, `album.ts`(`parseAlbumFilters`, `listAlbumFilterOptions`), `local-day.ts`, `photos/filters` 라우트 |
 | 공지·관리자 | 공지 작성·수정·삭제는 서비스 관리자 권한이 필요하다. 목록은 5건 단위, 제목은 120자 이내다. 본문의 5,000자 제한은 없으며 요청 한도는 1 MiB다. 관리자 화면에서 사용자 정지 상태, 로그인 차단 기록, 공지와 최근 관리 작업을 확인한다. 긴 목록은 더보기로 펼친다. | `AnnouncementsView.tsx`, `AdminView.tsx`, `announcements.ts`, `admin.ts`, `login-throttle.ts` |
 
 화면 파일은 `components/moadal/`, 표에 디렉터리 없이 표기한 서버 파일은 `lib/server/` 아래에 있다.
@@ -47,11 +51,11 @@
 | 사용자·세션 | users, sessions, login_attempts, signup_attempts, recovery_codes | 계정 상태, 해시, 세션 만료, 차단 기준을 인증 서비스와 대조한다. |
 | 본인 확인·간편 로그인 | email_verification_tokens, verification_sessions, sms_challenges, pass_challenges, oauth_accounts, oauth_flows | 가입 수단별 세션, 토큰 사용·만료, 외부 제공자 식별자를 구분한다. |
 | 팀 | teams, team_members, team_join_requests | 팀 소유자·소속·초대 권한·참여 요청 상태가 일치하는지 확인한다. |
-| 일정·알림 | calendar_events, event_rsvps, notifications, push_subscriptions | 기간·시간대, 팀별 수신 범위, 수정 후 미래 알림 처리, 알림 중복을 확인한다. |
+| 일정·알림 | calendar_events, event_rsvps, event_comments, event_checklist_items, event_expenses, event_expense_shares, notifications, push_subscriptions | 기간·시간대, 팀별 수신 범위, 수정 후 미래 알림 처리, 알림 중복을 확인한다. |
 | 사진·댓글 | photos, photo_reactions, comments, storage_deletions | 날짜와 대표 여부, 원본·축소본 경로, 사진 소속 팀과 댓글 작성자를 확인한다. |
 | 운영 | announcements, admin_actions | 공지 변경 및 사용자 관리 권한과 작업 기록을 확인한다. |
 
-`db/schema.ts`에 열·외래 키·인덱스가 있다. `drizzle-postgres/0000`부터 `0010`까지는 스키마 생성, 브라우저 역할 차단, 비공개 버킷, 서버 역할, 차단 기록, 날짜별 대표 사진, 사진-일정 연결, 반복 일정, 사진 파일 삭제 대기열, 참석 여부, 복구 코드·기본 팀·사진 반응·댓글 알림 순으로 이어진다. 서버 역할 생성 SQL은 NOLOGIN 역할을 만들므로 실제 접속 자격 발급은 별도 운영 절차다. SQL에는 운영 DB 덤프가 들어 있지 않다.
+`db/schema.ts`에 열·외래 키·인덱스가 있다. `drizzle-postgres/0000`부터 `0011`까지는 스키마 생성, 브라우저 역할 차단, 비공개 버킷, 서버 역할, 차단 기록, 날짜별 대표 사진, 사진-일정 연결, 반복 일정, 사진 파일 삭제 대기열, 참석 여부, 복구 코드·기본 팀·사진 반응·댓글 알림, 일정 댓글·체크리스트·비용 정산 순으로 이어진다. 서버 역할 생성 SQL은 NOLOGIN 역할을 만들므로 실제 접속 자격 발급은 별도 운영 절차다. SQL에는 운영 DB 덤프가 들어 있지 않다.
 
 ## 4. 권한·오류·자원 한도
 

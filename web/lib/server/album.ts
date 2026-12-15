@@ -3,6 +3,7 @@ import sharp from "sharp";
 import { getDb } from "@/db";
 import { calendarEvents, comments, photos, teamMembers, users } from "@/db/schema";
 import { HttpError } from "@/lib/server/http";
+import { photoDaySql } from "@/lib/server/local-day";
 import { imageStorage } from "@/lib/server/storage";
 import { purgeStoredObjects, queueStorageDeletion } from "@/lib/server/storage-cleanup";
 
@@ -249,23 +250,62 @@ function decodeAlbumCursor(raw: string): { createdAt: number; id: string } {
   return { createdAt, id: match[2] };
 }
 
+/** Album filters: who uploaded it, the month it belongs to (YYYY-MM, local day) and the linked event. */
+export type AlbumFilters = { uploaderId?: string; month?: string; eventId?: string; offsetMs?: number };
+
+export function parseAlbumFilters(query: URLSearchParams): AlbumFilters {
+  const filters: AlbumFilters = {};
+  const uploader = query.get("uploader");
+  if (uploader) {
+    if (!/^[a-zA-Z0-9-]{1,80}$/.test(uploader)) throw new HttpError(400, "올린 사람을 확인해주세요.");
+    filters.uploaderId = uploader;
+  }
+  const month = query.get("month");
+  if (month) {
+    const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(month);
+    if (!match || Number(match[1]) < 2000 || Number(match[1]) > 2100) throw new HttpError(400, "월을 확인해주세요.");
+    const offset = Number(query.get("offsetMinutes"));
+    if (!query.get("offsetMinutes") || !Number.isInteger(offset) || offset < -840 || offset > 840) {
+      throw new HttpError(400, "시간대 정보를 확인해주세요.");
+    }
+    filters.month = month;
+    filters.offsetMs = offset * 60_000;
+  }
+  const event = query.get("event");
+  if (event) {
+    if (!/^[a-zA-Z0-9-]{1,80}$/.test(event)) throw new HttpError(400, "일정을 확인해주세요.");
+    filters.eventId = event;
+  }
+  return filters;
+}
+
+function albumFilterSql(teamId: string, filters: AlbumFilters) {
+  return and(
+    eq(photos.teamId, teamId),
+    filters.uploaderId ? eq(photos.userId, filters.uploaderId) : undefined,
+    filters.eventId ? eq(photos.eventId, filters.eventId) : undefined,
+    filters.month ? sql`substr(${photoDaySql(filters.offsetMs ?? 0)}, 1, 7) = ${filters.month}` : undefined,
+  );
+}
+
 /** The album, newest first, a page at a time (keyset pagination on createdAt, id). */
-export async function listAlbumPage(teamId: string, rawCursor: string | null, pageSize = ALBUM_PAGE_SIZE): Promise<AlbumPage> {
+export async function listAlbumPage(teamId: string, rawCursor: string | null, filters: AlbumFilters = {}, pageSize = ALBUM_PAGE_SIZE): Promise<AlbumPage> {
   const cursor = rawCursor ? decodeAlbumCursor(rawCursor) : null;
   const db = getDb();
+  const filtered = albumFilterSql(teamId, filters);
   const rows = await db
     .select({ photo: photos, uploaderNickname: sql<string>`coalesce(${teamMembers.teamNickname}, ${users.nickname})` })
     .from(photos)
     .innerJoin(users, eq(photos.userId, users.id))
     .leftJoin(teamMembers, and(eq(teamMembers.teamId, photos.teamId), eq(teamMembers.userId, photos.userId)))
-    .where(and(eq(photos.teamId, teamId), cursor
+    .where(and(filtered, cursor
       ? or(lt(photos.createdAt, cursor.createdAt), and(eq(photos.createdAt, cursor.createdAt), lt(photos.id, cursor.id)))
       : undefined))
     .orderBy(desc(photos.createdAt), desc(photos.id))
     .limit(pageSize + 1);
   const page = rows.slice(0, pageSize);
   const last = page.at(-1)?.photo;
-  const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(photos).where(eq(photos.teamId, teamId));
+  const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(photos).where(filtered);
   return {
     photos: page.map(({ photo, uploaderNickname }) => photoView(photo, uploaderNickname)),
     nextCursor: rows.length > pageSize && last ? `${last.createdAt}_${last.id}` : null,
@@ -439,4 +479,43 @@ export async function deletePhoto(teamId: string, photoId: string, userId: strin
     await queueStorageDeletion(tx, paths);
   });
   await purgeStoredObjects(paths);
+}
+
+export type AlbumFilterOptions = {
+  uploaders: { userId: string; nickname: string; count: number }[];
+  months: { month: string; count: number }[];
+  events: { id: string; title: string; category: string; startAt: string; allDay: boolean; count: number }[];
+};
+
+/** What the album can be filtered by: uploaders, months and events that have photos. */
+export async function listAlbumFilterOptions(teamId: string, offsetMinutes: number): Promise<AlbumFilterOptions> {
+  const db = getDb();
+  const month = sql<string>`substr(${photoDaySql(offsetMinutes * 60_000)}, 1, 7)`;
+  const [uploaders, months, events] = await Promise.all([
+    db.select({
+      userId: photos.userId,
+      nickname: sql<string>`coalesce(${teamMembers.teamNickname}, ${users.nickname})`,
+      count: sql<number>`count(*)::int`,
+    }).from(photos)
+      .innerJoin(users, eq(users.id, photos.userId))
+      .leftJoin(teamMembers, and(eq(teamMembers.teamId, photos.teamId), eq(teamMembers.userId, photos.userId)))
+      .where(eq(photos.teamId, teamId))
+      .groupBy(photos.userId, teamMembers.teamNickname, users.nickname)
+      .orderBy(sql`count(*) desc`),
+    db.select({ month, count: sql<number>`count(*)::int` }).from(photos)
+      .where(eq(photos.teamId, teamId)).groupBy(sql`1`).orderBy(sql`1 desc`),
+    db.select({
+      id: calendarEvents.id, title: calendarEvents.title, category: calendarEvents.category,
+      startAt: calendarEvents.startAt, allDay: calendarEvents.allDay, count: sql<number>`count(*)::int`,
+    }).from(photos)
+      .innerJoin(calendarEvents, and(eq(calendarEvents.id, photos.eventId), eq(calendarEvents.teamId, teamId)))
+      .where(eq(photos.teamId, teamId))
+      .groupBy(calendarEvents.id)
+      .orderBy(desc(calendarEvents.startAt)),
+  ]);
+  return {
+    uploaders,
+    months,
+    events: events.map(event => ({ ...event, startAt: new Date(event.startAt).toISOString() })),
+  };
 }
